@@ -10,3 +10,5 @@
 通常版・Lite版3.2.72、Tauri版3.2.72-tauri-beta.1、.NET版3.2.72-net-beta.1です。タヌキ丼はβ25へ更新してください。Web・モバイル版3.69はそのまま利用できます。共有モデルの再導入は不要です。
 
 発話区間・日本語の認識結果・単語照合・再試行・古い要求と重複の拒否・モデルの遅延読み込みの自動テストと配布ビルドを確認しています。新版での物理マイク・多人数接続・実インストール検証は含みません。
+
+Tauri版：[対応ソース](https://github.com/kuretoshi/TanukiBCL/tree/302b75b7959fefb6cdea54221e50f75a17b1b7db) ／ [ビルド手順](https://github.com/kuretoshi/TanukiBCL/blob/302b75b7959fefb6cdea54221e50f75a17b1b7db/docs/build-tauri-3.2.72-beta1.md)。
