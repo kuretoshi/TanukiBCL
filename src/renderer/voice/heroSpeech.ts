@@ -83,6 +83,8 @@ export class HeroSpeech {
 			session: string;
 			input: Input;
 			recorder: StonePcm;
+			activity: LiveSpeechAudio;
+			pending: number;
 			warm: { at: number; samples: Float32Array }[];
 			processor: ScriptProcessorNode;
 			silent: GainNode;
@@ -307,16 +309,29 @@ export class HeroSpeech {
 			}
 			if (job.request !== capture.job.request) {
 				capture.recorder = new StonePcm();
+				capture.activity = new LiveSpeechAudio();
+				capture.pending = 0;
 				capture.job = job;
 				capture.warm.forEach((chunk) => this.appendRecording(capture, chunk.samples, chunk.at));
 			} else capture.job = job;
-			if (!job.request || job.recordUntil! > Date.now() || this.handled.has(this.jobKey(job))) continue;
+			if (!job.request || this.handled.has(this.jobKey(job))) continue;
+			if (capture.pending === job.request) continue;
+			if (job.recordUntil! > Date.now() && !capture.activity.ended(Date.now())) continue;
 			const wav = capture.recorder.wav();
-			this.handled.add(this.jobKey(job));
-			if (wav)
-				void ipcRenderer
-					.invoke('VOICE_STONE_LOCAL_TRANSCRIBE', session, job.playerId, job.request, wav)
-					.catch(() => {});
+			const final = job.recordUntil! <= Date.now();
+			if (final) this.handled.add(this.jobKey(job));
+			if (!wav) continue;
+			capture.activity.take(Date.now());
+			capture.pending = job.request;
+			void ipcRenderer
+				.invoke('VOICE_STONE_LOCAL_TRANSCRIBE', session, job.playerId, job.request, wav)
+				.then((sent) => {
+					if (sent) this.handled.add(this.jobKey(job));
+				})
+				.catch(() => {})
+				.finally(() => {
+					if (capture.pending === job.request) capture.pending = 0;
+				});
 		}
 		for (const job of jobs) {
 			const id = `${job.playerId}|stone`;
@@ -332,6 +347,8 @@ export class HeroSpeech {
 				session,
 				input,
 				recorder,
+				activity: new LiveSpeechAudio(),
+				pending: 0,
 				warm: [] as { at: number; samples: Float32Array }[],
 				processor,
 				silent,
@@ -354,16 +371,15 @@ export class HeroSpeech {
 		}
 	}
 	private appendRecording(
-		capture: { job: HeroSpeechPlayer; recorder: StonePcm },
+		capture: { job: HeroSpeechPlayer; recorder: StonePcm; activity: LiveSpeechAudio },
 		samples: Float32Array,
 		at: number
 	): void {
 		const job = capture.job;
 		if (!job.request || !Number.isSafeInteger(job.recordStarted) || this.handled.has(this.jobKey(job))) return;
-		capture.recorder.append(
-			stoneAudioWindow(samples, this.context.sampleRate, at, job.recordStarted!, job.recordUntil!),
-			this.context.sampleRate
-		);
+		const window = stoneAudioWindow(samples, this.context.sampleRate, at, job.recordStarted!, job.recordUntil!);
+		capture.recorder.append(window, this.context.sampleRate);
+		capture.activity.append(window, this.context.sampleRate, Math.max(at, job.recordStarted!));
 	}
 	private stopRecording(id: string): void {
 		const capture = this.recordings.get(id);

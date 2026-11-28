@@ -72,9 +72,9 @@ try {
 		playerId: 1,
 		kind: 'stone',
 		request: 1,
-		expires: now + 19000,
-		recordUntil: now - 1000,
-		recordStarted: now - 6000,
+		expires: now + 24000,
+		recordUntil: now + 4000,
+		recordStarted: now - 1000,
 		recognizer: 'local-neural',
 		words: [],
 		maxCharacters: 8,
@@ -121,11 +121,16 @@ try {
 	assert.equal(await send(event, 'b'.repeat(32), 1, 1, wav), false);
 	const pending = send(event, session, 1, 1, wav);
 	await new Promise((r) => setImmediate(r));
+	assert.equal(await send(event, session, 1, 1, wav), false, 'In-flight utterance is not submitted twice');
 	resolveWord('インポスター');
 	assert.equal(await pending, true);
 	assert.equal(sent.at(-1).fields.word, 'インポスター');
 	assert.equal(await send(event, session, 1, 1, wav), false, 'Duplicate local request');
 	job.request = 2;
+	const empty = send(event, session, 1, 2, wav);
+	await new Promise((r) => setImmediate(r));
+	resolveWord(undefined);
+	assert.equal(await empty, false, 'Empty recognition leaves the request available');
 	const stale = send(event, session, 1, 2, wav);
 	await new Promise((r) => setImmediate(r));
 	globalThis.__localMock.profile.channels.speech = [];

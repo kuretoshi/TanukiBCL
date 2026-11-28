@@ -290,11 +290,11 @@ export function registerHeroSpeechBridge(
 					p.request === request &&
 					p.request > 0
 			);
-			if (!d || d.token !== session || !job || job.expires <= Date.now() || job.recordUntil! > Date.now() + 100)
+			if (!d || d.token !== session || !job || job.expires <= Date.now() || job.recordStarted! > Date.now() + 100)
 				return false;
 			const id = `${session}|${player}|${request}`;
-			if (localSubmitted.has(id) || localPending.size >= 4 || localSubmitted.size >= 1024) return false;
-			localSubmitted.add(id);
+			if (localSubmitted.has(id) || localPending.has(id) || localPending.size >= 4 || localSubmitted.size >= 1024)
+				return false;
 			const controller = new AbortController();
 			localPending.set(id, controller);
 			const timer = setTimeout(() => controller.abort(), Math.min(18000, job.expires - Date.now()));
@@ -317,7 +317,14 @@ export function registerHeroSpeechBridge(
 				)
 					return false;
 				if (!live.unified) return false;
-				return nosAddonLink.sendCommand(live.pid, 'word', { playerId: player, request, speechKind: 'stone', word });
+				const sent = nosAddonLink.sendCommand(live.pid, 'word', {
+					playerId: player,
+					request,
+					speechKind: 'stone',
+					word,
+				});
+				if (sent) localSubmitted.add(id);
+				return sent;
 			} finally {
 				clearTimeout(timer);
 				localPending.delete(id);

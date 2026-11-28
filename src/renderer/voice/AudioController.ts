@@ -895,7 +895,8 @@ export class AudioController extends TypedEmitter<AudioControllerEvents> {
 				peerId,
 				peer.source,
 				other.id,
-				() => !this.parrotCommsBlocked && !other.disconnected && !other.isDead
+				// Ghost jobs are published only for an open voice-authentication task.
+				() => !this.parrotCommsBlocked && !other.disconnected
 			);
 			if (state.nosParrots?.length)
 				this.parrots?.setInput(

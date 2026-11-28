@@ -33,6 +33,11 @@ export default function VoiceStoneSpeechSettings(): React.ReactElement {
 				}}
 			/>
 			<Box sx={{ px: 2, py: 1.5, display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }}>
+				{local?.modelAvailable && (
+					<Typography role="status" sx={{ fontSize: 13, fontWeight: 600 }}>
+						共有モデル導入済み
+					</Typography>
+				)}
 				<Typography
 					variant="body2"
 					color="text.secondary"
@@ -59,23 +64,25 @@ export default function VoiceStoneSpeechSettings(): React.ReactElement {
 						'& .MuiButton-root': { minHeight: 36, px: 1.5, fontSize: 13, maxWidth: '100%', whiteSpace: 'normal' },
 					}}
 				>
-					<Button
-						variant="outlined"
-						color="secondary"
-						disabled={!local}
-						onClick={async () => {
-							const status = await refresh();
-							if (status) await shell.openExternal(speechSetupDownloadUrl(status));
-						}}
-					>
-						{local?.runtimeInstalled ? '共有モデルをダウンロード' : 'Visual C++の公式ダウンロードページ'}
-					</Button>
+					{local && !local.available && (
+						<Button
+							variant="outlined"
+							color="secondary"
+							disabled={!local}
+							onClick={async () => {
+								const status = await refresh();
+								if (status && !status.available) await shell.openExternal(speechSetupDownloadUrl(status));
+							}}
+						>
+							{local?.runtimeInstalled ? '共有モデルをダウンロード' : 'Visual C++の公式ダウンロードページ'}
+						</Button>
+					)}
 					<Button variant="outlined" color="inherit" onClick={() => void refresh()}>
 						再確認
 					</Button>
 				</Box>
 				<Typography variant="caption" color="text.secondary" sx={{ fontSize: 12, lineHeight: 1.7, fontWeight: 400 }}>
-					導入後はアプリを再起動してください。タヌキ丼未検出時はモデルを読み込みません。
+					{!local?.available && '導入後はアプリを再起動してください。'}タヌキ丼未検出時はモデルを読み込みません。
 				</Typography>
 			</Box>
 		</SettingsSection>

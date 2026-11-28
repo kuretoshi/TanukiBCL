@@ -29,11 +29,12 @@ try {
 	const sent = [],
 		calls = [],
 		nodes = [];
+	let recognitionSent = true;
 	globalThis.__stoneIpc = {
 		invoke: async (name, ...args) => {
 			if (name === 'NOS_HERO_SPEECH_STATE') return descriptor;
 			calls.push([name, ...args]);
-			return true;
+			return recognitionSent;
 		},
 		send: (...args) => sent.push(args),
 	};
@@ -99,19 +100,50 @@ try {
 		request: 1,
 		recognizer: 'local-neural',
 		recordStarted: 9500,
-		recordUntil: 10500,
-		expires: 30500,
+		recordUntil: 14500,
+		expires: 34500,
 	};
 	await speech.poll();
 	now = 10050;
 	nodes[0].onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(2400).fill(0.1) } });
-	now = 10600;
+	now = 10399;
+	await speech.poll();
+	assert.equal(calls.length, 0, 'Wait for the utterance boundary, not an incomplete word');
+	now = 10400;
 	await speech.poll();
 	assert.equal(calls.length, 1);
+	assert(now < descriptor.players[0].recordUntil, 'Recognize before the configured recording limit');
+	descriptor.players[0] = {
+		...descriptor.players[0],
+		request: 2,
+		recordStarted: 10400,
+		recordUntil: 15400,
+		expires: 35400,
+	};
+	await speech.poll();
+	recognitionSent = false;
+	now = 10600;
+	nodes[0].onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(9600).fill(0.1) } });
+	now = 10950;
+	await speech.poll();
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(calls.length, 2, 'Try an early utterance');
+	now = 11000;
+	await speech.poll();
+	assert.equal(calls.length, 2, 'Empty recognition does not repeatedly submit silence');
+	recognitionSent = true;
+	now = 11200;
+	nodes[0].onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(9600).fill(0.1) } });
+	now = 11550;
+	await speech.poll();
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(calls.length, 3, 'A later utterance retries an empty result');
+	await speech.poll();
+	assert.equal(calls.length, 3, 'Successful recognition is sent only once');
 	assert.equal(calls[0][0], 'VOICE_STONE_LOCAL_TRANSCRIBE');
 	assert.equal(calls[0][4].length, 17644, 'First syllable retained, pre-ability audio excluded');
 	await speech.poll();
-	assert.equal(calls.length, 1);
+	assert.equal(calls.length, 3);
 	speech.setContext({ ...game, isHost: true });
 	await speech.poll();
 	assert.equal(nodes.length, 2, 'Host adds web input only, never a remote PC');
