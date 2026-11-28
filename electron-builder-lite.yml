@@ -1,9 +1,9 @@
 appId: net.ottomated.crewlinkkai.lite
 extraMetadata:
   name: bettercrewlinkkailite
-  version: 3.2.71
+  version: 3.2.72
 productName: BetterCrewLinkKaiLite
-copyright: Copyright © 2021 OhMyGuus
+copyright: Copyright ﾂｩ 2021 OhMyGuus
 directories:
   output: dist-lite
   buildResources: resources
