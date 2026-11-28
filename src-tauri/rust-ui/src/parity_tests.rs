@@ -293,3 +293,14 @@ fn shared_setup_routes_missing_runtime_to_microsoft_before_model_download() {
     state.result["localSpeech"]["runtimeInstalled"] = json!(true);
     assert!(settings::speech_setup_url(&state.result["localSpeech"]).ends_with("TanukiBCL-SharedSpeech-Setup-2.0.2.1.exe"));
 }
+
+#[test]
+fn ready_speech_model_does_not_offer_another_download() {
+    let mut state = State::for_view("settings", "test");
+    state.category = "advanced".into();
+    state.result["localSpeech"] = json!({"runtimeInstalled":true,"modelAvailable":true,"available":true,"enabled":true});
+    let html = settings::render(&state);
+    assert!(html.contains("共有モデル導入済み"));
+    assert!(!html.contains("data-action=stone-speech-download"));
+    assert!(html.contains("stone-local-refresh"));
+}

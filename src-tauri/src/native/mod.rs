@@ -300,7 +300,7 @@ impl Backend {
                 let player=get(1).as_u64().unwrap_or(256); let request=get(2).as_u64().unwrap_or(0); let session=text(0);
                 if state["isHost"]!=true && !state["players"].as_array().is_some_and(|ps|ps.iter().any(|p|p["id"]==player&&p["isLocal"]==true)){return Ok(json!(false));}
                 let speech=self.addon_link.lock().unwrap().speech_state();
-                let job=speech["players"].as_array().and_then(|ps|ps.iter().find(|p|p["playerId"]==player&&p["kind"]=="stone"&&p["recognizer"]=="local-neural"&&p["request"]==request&&request>0&&p["expires"].as_u64().unwrap_or(0)>mods::addon::now()&&p["recordUntil"].as_u64().unwrap_or(u64::MAX)<=mods::addon::now()+100));
+                let job=speech["players"].as_array().and_then(|ps|ps.iter().find(|p|p["playerId"]==player&&p["kind"]=="stone"&&p["recognizer"]=="local-neural"&&p["request"]==request&&request>0&&p["expires"].as_u64().unwrap_or(0)>mods::addon::now()&&p["recordStarted"].as_u64().unwrap_or(u64::MAX)<=mods::addon::now()+100));
                 if speech["session"]!=session || job.is_none(){return Ok(json!(false));}
                 let raw=get(3);let Some(array)=raw.as_array().filter(|a|a.len()<=320044)else{return Ok(json!(false));};
                 let Some(bytes):Option<Vec<u8>>=array.iter().map(|v|v.as_u64().filter(|n|*n<=255).map(|n|n as u8)).collect()else{return Ok(json!(false));};

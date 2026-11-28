@@ -586,6 +586,11 @@ fn stone_speech_section(s: &State) -> String {
         _ => "共有モデルが未準備のため、軽量ローカル認識を使用します。",
     };
     let download = if runtime == Some(true) { "共有モデルをダウンロード" } else { "Visual C++の公式ダウンロードページ" };
+    let download = if local["available"] == true { String::new() } else {
+        format!("<button type=button data-action=stone-speech-download {}>{}</button>",
+            if runtime.is_some() { "" } else { "disabled" }, e(download))
+    };
+    let installed = if local["modelAvailable"] == true { "<p class=hint role=status>共有モデル導入済み</p>" } else { "" };
     let error = text(&local["error"]);
     let error = if error.is_empty() { String::new() } else {
         format!("<p class=\"hint speech-model-error\" role=alert>{}</p>", e(&error))
@@ -593,14 +598,13 @@ fn stone_speech_section(s: &State) -> String {
     section("音声認識", format!(
         "<div class=setting-row><div><label id=shared-speech-label>共有モデルで認識する</label><p class=hint id=shared-speech-help>変身・NGワード・ボイスストーンに使用します。</p></div>\
          <div class=\"setting-control switch-control\"><button type=button class=\"switch shared-speech-switch\" role=switch aria-labelledby=shared-speech-label aria-describedby=shared-speech-help aria-checked={enabled} data-action=stone-local-toggle {disabled}></button></div></div>\
-         <div class=\"row-content speech-model-content\"><p class=hint>{hint}</p>{error}\
-         <div class=speech-model-actions><button type=button data-action=stone-speech-download {download_disabled}>{download}</button>{refresh}</div>\
+         <div class=\"row-content speech-model-content\">{installed}<p class=hint>{hint}</p>{error}\
+         <div class=speech-model-actions>{download}{refresh}</div>\
          <p class=\"hint speech-model-note\">導入後はアプリを再起動してください。タヌキ丼未検出時はモデルを読み込みません。</p></div>",
         disabled = if local["available"] == true { "" } else { "disabled" },
         enabled = if local["enabled"] == true { "true" } else { "false" },
         hint = e(hint),
-        download_disabled = if runtime.is_some() { "" } else { "disabled" },
-        download = e(download),
+        download = download,
         refresh = button("stone-local-refresh", "再確認"),
     ))
 }

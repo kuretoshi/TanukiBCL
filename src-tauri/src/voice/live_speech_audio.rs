@@ -27,6 +27,9 @@ impl LiveAudio {
             while self.chunks.front().is_some_and(|(t, _)| *t <= end.saturating_sub(300)) { self.chunks.pop_front(); }
         }
     }
+    pub fn ended(&self, now: u64) -> bool {
+        self.started > 0 && self.dirty && now.saturating_sub(self.started) >= 150 && now.saturating_sub(self.voiced) >= 350
+    }
     pub fn take(&mut self, now: u64) -> Option<Vec<u8>> {
         if self.started == 0 || !self.dirty || now.saturating_sub(self.started) < 150 ||
             (now.saturating_sub(self.voiced) < 350 && now.saturating_sub(self.started.max(self.submitted)) < 1200) { return None; }

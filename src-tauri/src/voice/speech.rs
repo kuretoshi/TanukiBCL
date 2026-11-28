@@ -6,7 +6,7 @@ use std::{
     ffi::{c_char, c_void, CStr, CString},
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
         mpsc, Arc, Mutex,
     },
     time::{Duration, Instant},
@@ -113,14 +113,21 @@ pub fn matches(text: &str, job: &Value, final_result: bool) -> bool {
         }
     }
     let n = normalise(text);
-    words
+    let literal = words
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
         .any(|w| {
             let w = normalise(w);
             w.encode_utf16().count() >= 2 && n.contains(&w)
-        })
+        });
+    if literal { return true; }
+    // SenseVoice can transcribe the custom trigger 蒸着 as 乗着. Like the
+    // default 変身/返信 correction, accept only the whole final utterance and
+    // only when that trigger (or its reading) was configured. Never apply to NG.
+    final_result && job["kind"] == "hero" && n == "乗着"
+        && words.into_iter().flatten().filter_map(Value::as_str)
+            .any(|w| matches!(normalise(w).as_str(), "蒸着" | "じょうちゃく"))
 }
 #[derive(Clone, Default)]
 struct Config {
@@ -131,7 +138,7 @@ struct Config {
 pub enum Event {
     Ready(String, u64, bool),
     Word(String, u64, u64, String, String),
-    Audio(String, u64, u64, Vec<u8>),
+    Audio(String, u64, u64, Vec<u8>, Arc<AtomicU8>),
     LiveAudio(String, u64, Vec<Value>, u64, Vec<u8>, Arc<AtomicBool>),
     Error(String),
 }
@@ -341,10 +348,14 @@ fn job_signature(jobs: &[Value]) -> String {
 fn buffered(j:&Value)->bool { j["recognizer"]=="local-neural" }
 fn shared_live(j:&Value,local_neural:bool)->bool {local_neural && j["kind"]!="stone"}
 fn buffered_or_warm(j:&Value,local_neural:bool)->bool {buffered(j) || shared_live(j,local_neural) || local_neural && j["kind"]=="stone" && j["request"]==0}
-fn append_recording(job: &Value, pcm: &mut Vec<i16>, samples: &[i16], at: u64) {
+fn append_recording(job: &Value, pcm: &mut Vec<i16>, activity: &mut super::live_speech_audio::LiveAudio, samples: &[i16], at: u64) {
     let start = job["recordStarted"].as_u64().unwrap_or(u64::MAX).saturating_sub(at).saturating_mul(16).min(samples.len() as u64) as usize;
     let end = job["recordUntil"].as_u64().unwrap_or(0).saturating_sub(at).saturating_mul(16).min(samples.len() as u64) as usize;
-    if end > start { pcm.extend(samples[start..end].iter().take(160000usize.saturating_sub(pcm.len()))); }
+    if end > start {
+        let end = end.min(start + 160000usize.saturating_sub(pcm.len()));
+        pcm.extend_from_slice(&samples[start..end]);
+        activity.append(&samples[start..end], at + start as u64 / 16);
+    }
 }
 fn run(
     path: PathBuf,
@@ -356,7 +367,7 @@ fn run(
     let mut api: Option<Api> = None;
     let mut model: Ptr = std::ptr::null_mut();
     let mut warm: HashMap<String, VecDeque<(u64, Vec<i16>)>> = HashMap::new();
-    let mut recordings: HashMap<String, (Value, Vec<i16>)> = HashMap::new();
+    let mut recordings: HashMap<String, (Value, Vec<i16>, super::live_speech_audio::LiveAudio, Arc<AtomicU8>)> = HashMap::new();
     let mut live: HashMap<String, (String, super::live_speech_audio::LiveAudio, Arc<AtomicBool>)> = HashMap::new();
     let mut decoders: HashMap<String, Decoder> = HashMap::new();
     let mut session = String::new();
@@ -439,17 +450,25 @@ fn run(
             if jobs.iter().any(|j|buffered_or_warm(j,c.local_neural)) && last_ready.elapsed() >= Duration::from_millis(200) { let _ = events.try_send(Event::Ready(c.session.clone(),*id,c.local_neural&&jobs.iter().any(|j|j["kind"]=="stone"))); }
             jobs.iter().find(|j|buffered(j) && j["request"].as_u64().is_some_and(|r|r>0) && j["expires"].as_u64().unwrap_or(0)>t && !handled.contains(&format!("{}:{}:{}",j["playerId"],j["kind"],j["request"]))).map(|job|(key.clone(),job.clone()))
         }).collect();
-        recordings.retain(|key,(job,_)|active_recordings.get(key).is_some_and(|live|live["request"] == job["request"]));
+        recordings.retain(|key,(job,_,_,_)|active_recordings.get(key).is_some_and(|live|live["request"] == job["request"]));
         for (key, job) in active_recordings {
             let capture = recordings.entry(key.clone()).or_insert_with(|| {
                 let mut pcm = Vec::new();
-                if let Some(parts) = warm.get(&key) { for (at, samples) in parts { append_recording(&job, &mut pcm, samples, *at); } }
-                (job.clone(),pcm)
+                let mut activity = super::live_speech_audio::LiveAudio::default();
+                if let Some(parts) = warm.get(&key) { for (at, samples) in parts { append_recording(&job, &mut pcm, &mut activity, samples, *at); } }
+                (job.clone(),pcm,activity,Arc::new(AtomicU8::new(0)))
             });
-            if job["recordUntil"].as_u64().unwrap_or(0) <= t {
-                handled.insert(format!("{}:{}:{}",job["playerId"],job["kind"],job["request"]));
-                if let Some(wav) = crate::native::speech_audio::wav(&capture.1) { let _ = events.try_send(Event::Audio(c.session.clone(),job["playerId"].as_u64().unwrap_or(256),job["request"].as_u64().unwrap_or(0),wav)); }
-            }
+            let identity = format!("{}:{}:{}",job["playerId"],job["kind"],job["request"]);
+            if capture.3.load(Ordering::Acquire) == 2 { handled.insert(identity); continue; }
+            if capture.3.load(Ordering::Acquire) == 1 { continue; }
+            let final_attempt = job["recordUntil"].as_u64().unwrap_or(0) <= t;
+            if !final_attempt && !capture.2.ended(t) { continue; }
+            let Some(wav) = crate::native::speech_audio::wav(&capture.1) else { if final_attempt { handled.insert(identity); } continue; };
+            let _ = capture.2.take(t);
+            capture.3.store(1,Ordering::Release);
+            let event = Event::Audio(c.session.clone(),job["playerId"].as_u64().unwrap_or(256),job["request"].as_u64().unwrap_or(0),wav,capture.3.clone());
+            if events.try_send(event).is_err() { capture.3.store(0,Ordering::Release); }
+            else if final_attempt { handled.insert(identity); }
         }
         if api.is_none() && last_ready.elapsed() >= Duration::from_millis(200) { last_ready = Instant::now(); }
         if let Some(a) = &api {
@@ -526,7 +545,7 @@ fn run(
                     let parts = warm.entry(input.key.clone()).or_default();
                     parts.push_back((input.at,samples.clone()));
                     while parts.front().is_some_and(|(at,_)|*at+1000<input.at) { parts.pop_front(); }
-                    if let Some((job,pcm)) = recordings.get_mut(&input.key) { append_recording(job,pcm,&samples,input.at); }
+                    if let Some((job,pcm,activity,_)) = recordings.get_mut(&input.key) { append_recording(job,pcm,activity,&samples,input.at); }
                 }
                 let Some(a) = &api else { continue };
                 let Some(d) = decoders.get_mut(&input.key) else {
@@ -712,10 +731,12 @@ mod tests {
     }
     #[test] fn shared_buffer_respects_ability_window() {
         let job = serde_json::json!({"recordStarted":9500,"recordUntil":10500});
-        let mut pcm = Vec::new(); super::append_recording(&job,&mut pcm,&vec![1000;16000],9000);
+        let mut activity = super::super::live_speech_audio::LiveAudio::default();
+        let mut pcm = Vec::new(); super::append_recording(&job,&mut pcm,&mut activity,&vec![1000;16000],9000);
         assert_eq!(pcm.len(),8000); // Half-second first syllable, excluding the preceding half-second.
-        super::append_recording(&job,&mut pcm,&vec![1000;16000],11000); assert_eq!(pcm.len(),8000);
-        let mut other = Vec::new(); super::append_recording(&job,&mut other,&vec![1000;16000],8000); assert!(other.is_empty());
+        super::append_recording(&job,&mut pcm,&mut activity,&vec![1000;16000],11000); assert_eq!(pcm.len(),8000);
+        assert!(!activity.ended(10200) && activity.ended(10350), "speech endpoint can submit before the configured 10500 deadline");
+        let mut other = Vec::new(); super::append_recording(&job,&mut other,&mut activity,&vec![1000;16000],8000); assert!(other.is_empty());
     }
 
     use super::*;
@@ -748,6 +769,41 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(received,"shared utterance was not emitted after the speech pause");
+        speech.configure(&Value::Null,Vec::new());
+        assert!(!sender.accepts("local"));
+    }
+    #[test]
+    fn shared_stone_submits_before_the_limit_retries_empty_results_and_stops_after_success() {
+        let started = now();
+        let until = started + 5000;
+        let mut speech = Speech::new(PathBuf::from("unused-shared-stone-test"));
+        let state = json!({"localNeuralConfigured":true,"session":"early-stone","players":[{
+            "playerId":1,"kind":"stone","request":1,"recognizer":"local-neural",
+            "recordStarted":started,"recordUntil":until,"expires":until+20000,"maxCharacters":8,"words":[]}]});
+        speech.configure(&state,vec![("local".into(),1)]);
+        let sender = speech.sender().unwrap();
+        let mut received = 0;
+        for attempt in 0..3 {
+            for frame in 0..40 {
+                sender.push("local", &vec![if frame<16 {0.1}else{0.};960]);
+                std::thread::sleep(Duration::from_millis(20));
+                for event in speech.events() {
+                    match event {
+                        Event::Audio(session,player,request,wav,status) => {
+                            assert_eq!((session.as_str(),player,request),("early-stone",1,1));
+                            assert!(now()<until,"waited for the maximum duration");
+                            assert!(crate::native::speech_audio::valid_wav(&wav));
+                            assert_eq!(status.load(Ordering::Acquire),1);
+                            received+=1;
+                            status.store(if attempt==0 {0}else{2},Ordering::Release);
+                        }
+                        Event::Error(message) => panic!("shared stone attempted Vosk: {message}"),
+                        _ => {}
+                    }
+                }
+            }
+            assert_eq!(received,if attempt==0 {1}else{2},"empty result must allow a later utterance; success must suppress duplicates");
+        }
         speech.configure(&Value::Null,Vec::new());
         assert!(!sender.accepts("local"));
     }
@@ -838,6 +894,32 @@ mod tests {
         assert!(matches("ﾊﾞﾅﾅ です", &ng, true));
         assert!(!matches("ばなな", &ng, false));
         assert!(!matches("ばな", &ng, true));
+    }
+    #[test]
+    fn custom_hero_final_correction_stays_scoped_to_the_configured_trigger() {
+        let hero = json!({"kind":"hero","words":["蒸着","じょうちゃく"]});
+        assert!(matches("乗着", &hero, true));
+        assert!(matches("乗着！", &hero, true));
+        assert!(!matches("乗着", &hero, false));
+        assert!(!matches("乗着しました", &hero, true));
+        assert!(!matches("到着", &hero, true));
+        assert!(!matches("変身", &hero, true));
+        assert!(!matches("Hey Siri", &hero, true));
+        assert!(matches("乗着", &json!({"kind":"hero","words":["蒸着"]}), true));
+        assert!(matches("乗着", &json!({"kind":"hero","words":["蒸着","ジョウチャク"]}), true));
+        assert!(!matches("乗着", &json!({"kind":"hero","words":["闇落ち","やみおち"]}), true));
+        assert!(!matches("乗着", &json!({"kind":"hero","words":["変身"]}), true));
+        assert!(!matches("乗着", &json!({"kind":"ng","words":["蒸着","じょうちゃく"]}), true));
+    }
+    #[test]
+    fn voice_authentication_uses_the_existing_keyword_bridge() {
+        let job = json!({"kind":"hero","request":1000000001,"words":["リンゴ","りんご","林檎"]});
+        assert!(matches("林檎", &job, true));
+        assert!(matches("りんご", &job, true));
+        assert!(!matches("トマト", &job, true));
+        let next = json!({"kind":"hero","request":1000000002,"words":["ロケット","ろけっと"]});
+        assert!(!matches("リンゴ", &next, true));
+        assert!(matches("ロケット", &next, true));
     }
     #[test]
     fn stone_sends_only_confident_final_tokens_with_exact_unicode_bounds() {

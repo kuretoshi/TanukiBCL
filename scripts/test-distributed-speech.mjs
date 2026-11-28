@@ -35,12 +35,24 @@ try {
  assert(common.heardForbiddenWord('ＴＡＳＫ',['task'],true));
  assert(common.heardTransformation('蒸着',['蒸着','じょうちゃく'],true));
  assert(common.heardTransformation('ジョウ チャク',['蒸着','じょうちゃく'],false));
+ for (const words of [['蒸着','じょうちゃく'],['蒸着'],['蒸着','ジョウチャク']]) {
+  assert(common.heardTransformation('乗着！',words,true),'observed custom final homophone');
+  assert(!common.heardTransformation('乗着',words,false),'partial homophone cannot transform');
+  assert(!common.heardTransformation('乗着しました',words,true),'correction requires the whole final text');
+  assert(!common.heardTransformation('到着',words,true),'unrelated word is not corrected');
+ }
+ assert(!common.heardTransformation('乗着',['闇落ち','やみおち'],true),'custom correction stays scoped');
+ assert(!common.heardTransformation('乗着',['変身'],true),'custom correction does not affect default trigger');
+ assert(!common.heardForbiddenWord('乗着',['蒸着','じょうちゃく'],true),'custom correction never causes NG death');
  assert(!common.heardTransformation('変身',['蒸着','じょうちゃく'],true),'custom word disables default keyword');
  assert(!common.heardTransformation('返信',['蒸着'],true),'default homophone correction does not leak into custom words');
  assert(common.heardTransformation('へんしん',['変身'],false),'default kana remains compatible');
  assert(common.heardTransformation('返信',['変身'],true));
  assert(!common.heardTransformation('返信',['変身'],false));
  assert(common.heardTransformation('変身',[],true),'old addon jobs remain supported');
+ assert(common.heardTransformation('林檎',['リンゴ','りんご','林檎'],true),'voice-task accepted spelling');
+ assert(common.heardTransformation('ロケット',['ロケット','ろけっと'],true),'voice-task keyword');
+ assert(!common.heardTransformation('トマト',['ロケット','ろけっと'],true),'a different task word cannot advance the current step');
  const {validHeroSpeechDescriptor}=await load('src/main/heroSpeechBridge.ts','bridge');
  const job=(playerId,kind='hero',request=1)=>({playerId,kind,request,expires:11000,words:kind==='ng'?['タスク','たすく']:[]});
  const envelope={protocol:2,pid:99,port:12345,token:'a'.repeat(32),updated:10000,players:[job(1),job(1,'ng')]};
@@ -107,7 +119,7 @@ try {
  snapshot={...snapshot,players:[{...job(3,'hero',9),words:['闇落ち','やみおち']}]};
  speech.setContext({...state,isHost:false}); await speech.poll();
  assert.equal(speech.captures.size,0,'nonhost cannot keep remote captures');
- snapshot={...snapshot,players:[job(1,'hero',2),job(3)]}; await speech.poll();
+ snapshot={...snapshot,players:[job(1,'hero',2),job(3)]}; await speech.poll(); await speech.poll();
  assert.deepEqual([...speech.captures.keys()],[1],'nonhost recognises own microphone');
  const beforeMute=speech.captures.get(1); localAllowed=false;
  beforeMute.processor.onaudioprocess({}); assert(!speech.captures.has(1),'mute discards buffered recognition');

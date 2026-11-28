@@ -23,6 +23,9 @@ export class LiveSpeechAudio {
 		}
 		if (!this.started) this.chunks = this.chunks.filter((c) => c.at > end - 300);
 	}
+	ended(now: number): boolean {
+		return this.started > 0 && this.dirty && now - this.started >= 150 && now - this.voiced >= 350;
+	}
 	take(now: number): Uint8Array | undefined {
 		if (
 			!this.started ||
