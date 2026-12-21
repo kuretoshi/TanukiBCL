@@ -153,6 +153,19 @@ try {
 	const before = calls;
 	assert.equal(await transcribe(refs), false);
 	assert.equal(calls, before, 'no addon starts no worker');
+	context.state.nosAddonIds = ['tanuki.bcl.roles'];
+	for (const [i, text] of ['タスクを終わらせます', '今からタスクを終わらせます', '最後に残ったのはタスク', '今から、タ ス クを終わらせます！', 'いまからたすくをおわらせます', '今から投票します'].entries()) {
+		now++;
+		ng.request = 100 + i;
+		ng.expires = now + 1400;
+		profile = { session, unixMs: now, channels: { speech: [ng] } };
+		poll();
+		const previousReports = sent.length;
+		const sentenceResult = transcribe([{ kind: 'ng', request: ng.request }]);
+		resolve(text);
+		assert.equal(await sentenceResult, i < 5, 'shared model checks the whole sentence for the assigned NG word');
+		assert.equal(sent.length - previousReports, i < 5 ? 1 : 0, 'sentence match sends exactly the corresponding NG command');
+	}
 	close();
 	// Exercise the renderer routing without Vosk or a real microphone.
 	globalThis.setInterval = () => 0;

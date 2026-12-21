@@ -104,6 +104,20 @@ try {
  assert.equal(heroReports(),beforeCustom,'old keyword and another hero keyword cannot activate custom jobs');
  customLocal.events.result({result:{text:'じょうちゃく'}}); customWeb.events.result({result:{text:'闇落ち'}});
  assert.equal(heroReports(),beforeCustom+2,'local PC and host-recognised Web jobs use their own configured word');
+ for (const [i, sentence] of ['タスクを終わらせます','今からタスクを終わらせます','最後に残ったのはタスク','今から、タ ス クを終わらせます！','いまからたすくをおわらせます'].entries()) {
+  const request=100+i;
+  snapshot={...snapshot,players:[{...job(1,'ng',request),words:['タスク','たすく']}]};
+  await speech.poll();
+  const recognizer=speech.captures.get(1).recognizer;
+  const reports=()=>sent.filter(a=>a[0]==='NOS_HERO_SPEECH_WORD' && a[3]===request && a[4]==='ng');
+  recognizer.events.partialresult({result:{partial:sentence}});
+  assert.equal(reports().length,0,'an unfinished sentence cannot cause an NG death');
+  recognizer.events.result({result:{text:'今から投票します'}});
+  assert.equal(reports().length,0,'a sentence without the assigned word cannot cause an NG death');
+  recognizer.events.result({result:{text:sentence}});
+  recognizer.events.result({result:{text:sentence}});
+  assert.equal(reports().length,1,'NG anywhere in a complete sentence sends exactly one death report');
+ }
  snapshot={...snapshot,players:[stoneJob,{...stoneJob,playerId:3},{...stoneJob,playerId:2}]};
  await speech.poll();
  assert.deepEqual([...speech.captures.keys()].sort(),[1,3],'stone recognition keeps distributed routing');
