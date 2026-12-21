@@ -168,6 +168,18 @@ try {
 		assert.equal(await sentenceResult, i < 5, 'shared model checks the whole sentence for the assigned NG word');
 		assert.equal(sent.length - previousReports, i < 5 ? 1 : 0, 'sentence match sends exactly the corresponding NG command');
 	}
+	for (const [i, text] of ['これはエヌジーワードです', 'ＮＧワードです', 'エムジーワードです'].entries()) {
+		now += 100;
+		ng.request = 200 + i;
+		ng.words = ['NGワード'];
+		ng.expires = now + 1400;
+		profile = { session, unixMs: now, channels: { speech: [ng] } };
+		const previousReports = sent.length;
+		const result = transcribe([{ kind: 'ng', request: ng.request }]);
+		resolve(text);
+		assert.equal(await result, i < 2, 'shared-model NG initialism uses its Japanese pronunciation');
+		assert.equal(sent.length - previousReports, i < 2 ? 1 : 0);
+	}
 	close();
 	// Exercise the renderer routing without Vosk or a real microphone.
 	globalThis.setInterval = () => 0;

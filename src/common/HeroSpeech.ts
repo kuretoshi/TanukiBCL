@@ -39,7 +39,10 @@ function normaliseForbiddenSpeech(text: string): string {
 		'ぉおこごそぞとどのほぼぽもょよろを',
 	];
 	let result = '';
-	for (const c of normaliseSpeech(text)) {
+	// IME leaves this initialism as Latin letters. Keep its spoken reading
+	// equivalent, without rewriting letters inside English words such as song.
+	const reading = normaliseSpeech(text).replace(/(^|[^a-z])ng(?=$|[^a-z])/g, '$1えぬじー');
+	for (const c of reading) {
 		const previous = result.at(-1);
 		const vowel = (c === 'ー' || c === 'う') && previous ? groups.findIndex((group) => group.includes(previous)) : -1;
 		result += c === 'ー' && vowel >= 0 ? 'あいうえお'[vowel] : c === 'う' && vowel === 4 ? 'お' : c;

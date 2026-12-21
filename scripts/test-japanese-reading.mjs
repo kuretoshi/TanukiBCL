@@ -45,6 +45,11 @@ try {
   [['タスク'],'最後に残ったのはタスク',true], [['変身'],'変信',true],
   [['とりにく'],'これは豚肉です',false], [['ジイル'],'ジルと申します',false],
   [['醤油'],'これは塩です',false],
+  [['NGワード'],'これはエヌジーワードです',true],
+  [['ＮＧワード'],'えぬじいわーどと言います',true],
+  [['えぬじーわーど'],'NGワードと言います',true],
+  [['NGワード'],'NGワードと言います',true],
+  [['NGワード'],'エムジーワードと言います',false],
  ]) {
   arm(words); const before=sent.length;
   assert.equal(await submit(text),expected,`${JSON.stringify(words)} / synthetic transcript`);

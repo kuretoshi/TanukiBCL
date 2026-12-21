@@ -33,6 +33,12 @@ try {
  assert(!common.heardForbiddenWord('インポスター',['インポスター'],false),'partial text cannot kill');
  assert(!common.heardForbiddenWord('クルーメイト',['インポスター'],true));
  assert(common.heardForbiddenWord('ＴＡＳＫ',['task'],true));
+ for (const text of ['エヌジーワード', 'えぬじいわーど', 'これはエヌ・ジー ワードです', 'Ｎ Ｇワード'])
+  assert(common.heardForbiddenWord(text,['NGワード'],true),'NG initialism matches its spoken Japanese reading');
+ assert(common.heardForbiddenWord('これはNGワードです',['えぬじーわーど'],true),'initialism reading matches in both directions');
+ for (const text of ['エヌワード','エムジーワード','songワード'])
+  assert(!common.heardForbiddenWord(text,['NGワード'],true),'different letters and English word suffixes never match NG');
+ assert(!common.heardForbiddenWord('エヌジーワード',['NGワード'],false),'partial initialism result cannot kill');
  assert(common.heardForbiddenWord('ジールと申します',['ジイル'],true),'observed shared-model long vowel spelling still matches the spoken NG name');
  assert(common.heardForbiddenWord('ジイルと申します',['ジール'],true),'explicit vowel and prolonged mark match in either direction');
  assert(common.heardForbiddenWord('じーると申します',['ｼﾞｲﾙ'],true),'kana and width normalization preserve long vowels');
