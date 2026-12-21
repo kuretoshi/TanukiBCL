@@ -39,13 +39,21 @@ export function setLocalSpeech(enabled: unknown): boolean {
 	error = '';
 	return true;
 }
+export interface StoneTranscription {
+	text: string;
+	word?: string;
+}
+interface SpeechResult {
+	text?: string;
+	word?: string;
+}
 class LocalStoneWorker {
 	private child?: ChildProcessWithoutNullStreams;
 	private buffer = '';
 	private lastUsed = 0;
 	private pending = new Map<
 		string,
-		{ resolve: (word?: string) => void; timer: ReturnType<typeof setTimeout>; maximum: number; text: boolean }
+		{ resolve: (result?: SpeechResult) => void; timer: ReturnType<typeof setTimeout>; maximum: number }
 	>();
 	private start(): void {
 		if (this.child) return;
@@ -80,15 +88,10 @@ class LocalStoneWorker {
 			clearTimeout(request.timer);
 			this.pending.delete(result.id);
 			error = result.error ? '高精度ローカル認識に失敗しました。モデルを確認してください。' : '';
-			request.resolve(
-				request.text
-					? typeof result.text === 'string' && result.text.length <= 4096 && !result.error
-						? result.text
-						: undefined
-					: validStoneWord(result.word, request.maximum)
-						? result.word
-						: undefined
-			);
+			request.resolve({
+				text: typeof result.text === 'string' && result.text.length <= 4096 && !result.error ? result.text : undefined,
+				word: validStoneWord(result.word, request.maximum) ? result.word : undefined,
+			});
 		} catch {
 			/* Ignore native library diagnostic lines. */
 		}
@@ -97,15 +100,27 @@ class LocalStoneWorker {
 		return this.transcribe(wav, 12, signal, true);
 	}
 	async transcribe(wav: Uint8Array, maximum: number, signal: AbortSignal, text = false): Promise<string | undefined> {
+		const result = await this.request(wav, maximum, signal);
+		return text ? result?.text : result?.word;
+	}
+	async transcribeStone(
+		wav: Uint8Array,
+		maximum: number,
+		signal: AbortSignal
+	): Promise<StoneTranscription | undefined> {
+		const result = await this.request(wav, maximum, signal);
+		return result?.text === undefined ? undefined : { text: result.text, word: result.word };
+	}
+	private async request(wav: Uint8Array, maximum: number, signal: AbortSignal): Promise<SpeechResult | undefined> {
 		if (!localSpeechStatus().enabled || !validStoneWav(wav) || signal.aborted || this.pending.size >= 4) return;
 		this.lastUsed = Date.now();
 		this.start();
 		const child = this.child!,
 			id = randomUUID();
 		return new Promise((resolve) => {
-			const finish = (word?: string) => {
+			const finish = (result?: SpeechResult) => {
 				signal.removeEventListener('abort', cancel);
-				resolve(word);
+				resolve(result);
 			};
 			const cancel = () => {
 				const p = this.pending.get(id);
@@ -118,7 +133,7 @@ class LocalStoneWorker {
 				error = '高精度ローカル認識が時間内に完了しませんでした。';
 				this.stop(child);
 			}, 18000);
-			this.pending.set(id, { resolve: finish, timer, maximum, text });
+			this.pending.set(id, { resolve: finish, timer, maximum });
 			signal.addEventListener('abort', cancel, { once: true });
 			child.stdin.write(JSON.stringify({ id, maximum, wav: Buffer.from(wav).toString('base64') }) + '\n', (err) => {
 				if (err) this.stop(child);

@@ -9,6 +9,18 @@ const target = process.env.CARGO_TARGET_DIR ? resolve(process.env.CARGO_TARGET_D
 const { version } = JSON.parse(await readFile(join(root, 'src-tauri/tauri.conf.json'), 'utf8'));
 const distribution = join(root, 'dist-tauri');
 const portable = join(distribution, `TanukiBCL-Tauri-Beta-${version}`);
+async function packageInstaller() {
+    await mkdir(distribution, {recursive:true});
+    const installers = join(target, 'release/bundle/nsis');
+    const installer = (await readdir(installers)).find((file) => file.includes(`_${version}_x64-setup.exe`));
+    if (!installer) throw new Error('Tauri installer was not generated.');
+    const setupName = `TanukiBCL-Tauri-Beta-Setup-${version}.exe`;
+    const setup = join(distribution, setupName);
+    await cp(join(installers, installer), setup);
+    const hash = createHash('sha256').update(await readFile(setup)).digest('hex');
+    await writeFile(join(distribution, `${setupName}.sha256`), `${hash}  ${setupName}\n`);
+    console.log(`Installer: ${setup}`);
+}
 const migration=JSON.parse(await readFile(join(root,'docs/rust-migration-status.json'),'utf8'));
 if(migration.deliveredVersion===version){
 	for(const path of [join(portable,'TanukiBCL-Tauri-Beta.exe'),join(distribution,`TanukiBCL-Tauri-Beta-Setup-${version}.exe`)]){
@@ -16,9 +28,10 @@ if(migration.deliveredVersion===version){
 		throw new Error('Preserve the delivered build. Bump the Tauri beta version before packaging a new migration.');
 	}
 }
+if (process.argv.includes('--installer-only')) { await packageInstaller(); process.exit(0); }
 await mkdir(portable, { recursive: true });
 await cp(join(target, 'release/tanuki-bcl-tauri.exe'), join(portable, 'TanukiBCL-Tauri-Beta.exe'));
-for(const name of rustResourcePaths){await mkdir(join(portable,'backend',name,'..'),{recursive:true});await cp(join(root,'out/tauri-backend',name),join(portable,'backend',name),{recursive:true});}
+for(const name of rustResourcePaths){await mkdir(join(portable,'backend',name,'..'),{recursive:true});await cp(join(root,'out/tauri-backend',name),join(portable,'backend',name),{recursive:true,dereference:true});}
 await cp(join(root, 'docs/tauri-beta.md'), join(portable, 'README.txt'));
 await cp(join(root, 'src-tauri/release-base.json'), join(portable, 'release-base.json'));
 await writeRustNotices(root, join(portable, 'THIRD-PARTY-RUST.txt'));

@@ -92,11 +92,40 @@ pub fn normalise(text: &str) -> String {
         })
         .collect()
 }
+fn forbidden_normalise(text: &str) -> String {
+    static INITIALISM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    // No lookahead: keep the non-Latin suffix in the replacement.
+    let normal = normalise(text);
+    let reading = INITIALISM.get_or_init(|| regex::Regex::new(r"(^|[^a-z])ng($|[^a-z])").unwrap()).replace_all(&normal, "${1}えぬじー${2}");
+    const GROUPS: [&str; 5] = ["ぁあかがさざただなはばぱまゃやらゎわゕ", "ぃいきぎしじちぢにひびぴみりゐ", "ぅうくぐすずつづぬふぶぷむゅゆるゔ", "ぇえけげせぜてでねへべぺめれゑゖ", "ぉおこごそぞとどのほぼぽもょよろを"];
+    let mut output = String::new();
+    for c in reading.chars() {
+        let vowel = output.chars().next_back().and_then(|previous| GROUPS.iter().position(|group| group.contains(previous)));
+        output.push(match (c, vowel) { ('ー', Some(v)) => ['あ','い','う','え','お'][v], ('う', Some(4)) => 'お', _ => c });
+    }
+    output
+}
+fn matches_forbidden(text: &str, words: Option<&Vec<Value>>) -> bool {
+    static KANJI: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let kanji = KANJI.get_or_init(|| regex::Regex::new(r"[\p{Han}々〆]").unwrap());
+    let mut readings: Vec<String> = std::iter::once(text).chain(words.into_iter().flatten().filter_map(Value::as_str)).map(normalise).collect();
+    if readings.len() < 2 || readings.len() > 4 { return false; }
+    if readings.iter().any(|t| kanji.is_match(t)) {
+        let Some(converted) = super::japanese_reading::read(readings) else { return false; };
+        readings = converted;
+    }
+    let normal = forbidden_normalise(&readings[0]);
+    readings[1..].iter().filter(|t| !kanji.is_match(t)).any(|word| {
+        let word = forbidden_normalise(word);
+        word.encode_utf16().count() >= 2 && normal.contains(&word)
+    })
+}
 pub fn matches(text: &str, job: &Value, final_result: bool) -> bool {
     if text.encode_utf16().count() > 4096 || job["kind"] == "ng" && !final_result {
         return false;
     }
     let words = job["words"].as_array();
+    if job["kind"] == "ng" { return matches_forbidden(text, words); }
     let default = words.is_none_or(Vec::is_empty)
         || words.and_then(|ws| ws.first()).is_some_and(|v| v == "変身");
     if job["kind"] != "ng" && default {
@@ -137,7 +166,7 @@ struct Config {
 }
 pub enum Event {
     Ready(String, u64, bool),
-    Word(String, u64, u64, String, String),
+    Word(String, u64, u64, String, String, Arc<AtomicU8>),
     Audio(String, u64, u64, Vec<u8>, Arc<AtomicU8>),
     LiveAudio(String, u64, Vec<Value>, u64, Vec<u8>, Arc<AtomicBool>),
     Error(String),
@@ -372,6 +401,7 @@ fn run(
     let mut decoders: HashMap<String, Decoder> = HashMap::new();
     let mut session = String::new();
     let mut handled = HashSet::new();
+    let mut pending_words: HashMap<String, Arc<AtomicU8>> = HashMap::new();
     let mut retry = Instant::now();
     let mut ready = HashSet::new();
     let mut last_ready = Instant::now() - Duration::from_secs(1);
@@ -388,6 +418,7 @@ fn run(
                 }
             }
             handled.clear();
+            pending_words.clear();
             ready.clear();
             session = c.session.clone();
             if !enabled {
@@ -581,7 +612,12 @@ fn run(
                         continue;
                     }
                     let key = format!("{}:{}:{}", j["playerId"], j["kind"], j["request"]);
-                    if handled.contains(&key) {
+                    pending_words.retain(|key, status| match status.load(Ordering::Acquire) {
+                        2 => { handled.insert(key.clone()); false },
+                        0 => false,
+                        _ => true,
+                    });
+                    if handled.contains(&key) || pending_words.contains_key(&key) {
                         continue;
                     }
                     let word = if j["kind"] == "stone" {
@@ -609,14 +645,15 @@ fn run(
                             continue;
                         }
                     }
-                    handled.insert(key);
-                    let _ = events.try_send(Event::Word(
+                    let status = Arc::new(AtomicU8::new(1));
+                    if events.try_send(Event::Word(
                         c.session.clone(),
                         j["playerId"].as_u64().unwrap_or(256),
                         j["request"].as_u64().unwrap_or(0),
                         j["kind"].as_str().unwrap_or("").into(),
                         word.unwrap_or_default(),
-                    ));
+                        status.clone(),
+                    )).is_ok() { pending_words.insert(key, status); }
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -700,6 +737,18 @@ pub fn probe(path: &Path, pcm_path: Option<&Path>) -> Result<Value, String> {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn forbidden_words_use_real_japanese_readings_and_long_vowels() {
+        for (word, text) in [("とりにく", "これは鶏肉です"), ("鶏肉", "とりにくです"),
+            ("醤油", "しょーゆです"), ("ジイル", "ジールと申します"), ("NGワード", "エヌジーワードです")] {
+            let job = json!({"kind":"ng","words":[word]});
+            assert!(matches(text, &job, true), "{word} did not match {text}");
+            assert!(!matches(text, &job, false));
+        }
+        for text in ["豚肉です", "鶏です"] { assert!(!matches(text, &json!({"kind":"ng","words":["とりにく"]}), true)); }
+        for text in ["エムジーワード", "エヌワード", "songワード"] { assert!(!matches(text, &json!({"kind":"ng","words":["NGワード"]}), true)); }
+        assert!(!matches("ジール", &json!({"kind":"hero","words":["ジイル"]}), true));
+    }
     #[test]
     fn absent_jobs_never_start_speech_and_removal_stops_existing_worker() {
         let mut speech = Speech::default();
@@ -857,7 +906,7 @@ mod tests {
                 sender.push("local", block);
                 std::thread::sleep(Duration::from_millis(20));
                 for event in speech.events() {
-                    if let Event::Word(_, 0, 1, kind, heard) = event {
+                    if let Event::Word(_, 0, 1, kind, heard, _) = event {
                         if kind == "stone" { word = Some(heard); }
                     }
                 }

@@ -29,6 +29,7 @@ impl Requests {
         if self.session!=session || self.pending.get(&player)!=Some(&at){return false;}
         self.pending.remove(&player);true
     }
+    pub fn handled(&self,j:&Value)->bool {self.handled.contains(&identity(j))}
     pub fn accept(&mut self,j:&Value)->bool {self.handled.insert(identity(j))}
 }
 #[cfg(test)]

@@ -1,6 +1,6 @@
 {
 	"name": "bettercrewlinkkai",
-	"version": "3.2.72",
+	"version": "3.2.75",
 	"license": "GPL-3.0-or-later",
 	"description": "Free, open, Among Us Proximity Voice Chat",
 	"main": "out/main/index.js",
@@ -91,6 +91,7 @@
 		"tauri:frontend:build": "powershell -NoProfile -File scripts/build-rust-ui.ps1",
 		"tauri:rust-ui:build": "powershell -NoProfile -File scripts/build-rust-ui.ps1",
 		"tauri:build": "tauri build --features custom-protocol && node scripts/package-tauri.mjs",
+		"tauri:build:installer": "tauri build --features custom-protocol && node scripts/package-tauri.mjs --installer-only",
 		"test:tauri": "node scripts/test-tauri.mjs",
 		"test:tauri-voice": "node scripts/test-native-voice.mjs",
 		"test:tauri-voice-live-game": "node scripts/test-native-voice-live-game.mjs",

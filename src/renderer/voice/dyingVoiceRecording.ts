@@ -1,18 +1,22 @@
 import type { DyingVoiceState } from '../../common/DyingVoiceState';
 import { createRecordingCapture } from './recordingCapture';
 
+export function dyingVoiceDistanceGain(
+ entry: DyingVoiceState | undefined,
+ listener: { isDead: boolean; disconnected: boolean; x: number; y: number },
+ duringTasks: boolean
+): number {
+ if (!entry || !duringTasks || listener.disconnected || !Number.isFinite(entry.range) || entry.range <= 0) return 0;
+ const distance = Math.hypot(listener.x - entry.x, listener.y - entry.y);
+ return Number.isFinite(distance) ? Math.max(0, 1 - distance / entry.range) : 0;
+}
+
 export function inDyingVoiceRange(
-	entry: DyingVoiceState | undefined,
-	listener: { isDead: boolean; disconnected: boolean; x: number; y: number },
-	duringTasks: boolean
+ entry: DyingVoiceState | undefined,
+ listener: { isDead: boolean; disconnected: boolean; x: number; y: number },
+ duringTasks: boolean
 ): boolean {
-	return (
-		!!entry &&
-		duringTasks &&
-		!listener.isDead &&
-		!listener.disconnected &&
-		Math.hypot(listener.x - entry.x, listener.y - entry.y) <= entry.range
-	);
+ return dyingVoiceDistanceGain(entry, listener, duringTasks) > 0;
 }
 
 // Buffer the source before proximity attenuation. Playback alone bypasses the
@@ -21,6 +25,7 @@ export function createDyingVoiceRecording(context: AudioContext, source: AudioNo
 	const output = context.createGain();
 	output.gain.value = 0;
 	output.connect(destination);
+	let playbackVolume = 0, distanceGain = 1;
 	let entry: DyingVoiceState | undefined;
 	let chunks: Float32Array[] = [],
 		samples = 0,
@@ -99,7 +104,9 @@ export function createDyingVoiceRecording(context: AudioContext, source: AudioNo
 		playback.start();
 	}
 	return {
-		update(next: DyingVoiceState | undefined, enabled: boolean, near: boolean, now = Date.now()) {
+		update(next: DyingVoiceState | undefined, enabled: boolean, near: boolean, now = Date.now(), attenuation = 1) {
+			distanceGain = Number.isFinite(attenuation) ? Math.max(0, Math.min(1, attenuation)) : 0;
+			output.gain.value = playbackVolume * distanceGain;
 			if (!enabled || !next) {
 				cancel();
 				return;
@@ -128,7 +135,8 @@ export function createDyingVoiceRecording(context: AudioContext, source: AudioNo
 			}
 		},
 		setVolume(volume: number) {
-			output.gain.value = Number.isFinite(volume) ? Math.max(0, Math.min(2, volume)) : 0;
+			playbackVolume = Number.isFinite(volume) ? Math.max(0, Math.min(2, volume)) : 0;
+			output.gain.value = playbackVolume * distanceGain;
 			if (output.gain.value === 0) stop();
 		},
 		cancel,

@@ -332,11 +332,20 @@ impl Echo {
         std::array::from_fn(|c| result[c] * gain)
     }
 }
+fn dying_gain(listener: &Value, entry: &Value, tasks: bool) -> f32 {
+    if !tasks || flag(listener, "disconnected") { return 0.; }
+    let range = number(entry, "range", 0.);
+    let distance = (number(listener, "x", f64::NAN) - number(entry, "x", f64::NAN))
+        .hypot(number(listener, "y", f64::NAN) - number(entry, "y", f64::NAN));
+    if !range.is_finite() || range <= 0. || !distance.is_finite() { return 0.; }
+    (1. - distance / range).clamp(0., 1.) as f32
+}
 struct Peer {
     player: u64,
     dead: bool,
     allowed: bool,
     volume: f32,
+    dying_gain: f32,
     dying: Option<Dying>,
     mega: Option<Mega>,
     echo: Option<Echo>,
@@ -348,6 +357,7 @@ impl Peer {
             dead: false,
             allowed: false,
             volume: 0.,
+            dying_gain: 0.,
             dying: None,
             mega: None,
             echo: None,
@@ -356,6 +366,8 @@ impl Peer {
 }
 struct Interview {
     entry: Value,
+    available: bool,
+    last_seen: u64,
     clip: Clip,
     handled: u64,
     play_at: Option<usize>,
@@ -390,7 +402,10 @@ impl Book {
         permitted: bool,
         audible: bool,
     ) {
-        let t = clock();
+        self.update_at(state, prefs, shared, clients, permitted, audible, clock());
+    }
+    fn update_at(&mut self, state: &Value, prefs: &Preferences, shared: &Value,
+        clients: &serde_json::Map<String, Value>, permitted: bool, audible: bool, t: u64) {
         self.stamp = t * 48;
         let active = super::roles::addon(state)
             && matches!(state["gameState"].as_i64(), Some(1 | 2))
@@ -456,12 +471,8 @@ impl Book {
                     {
                         slot.dying = Some(Dying::new(v, &self.budget, t));
                     }
-                    let near = state["gameState"] == 1
-                        && !flag(me, "isDead")
-                        && (number(me, "x", 1e9) - number(v, "x", 0.))
-                            .hypot(number(me, "y", 1e9) - number(v, "y", 0.))
-                            <= number(v, "range", 0.);
-                    slot.dying.as_mut().unwrap().update(near && audible, t);
+                    slot.dying_gain = dying_gain(me, v, state["gameState"] == 1);
+                    slot.dying.as_mut().unwrap().update(slot.dying_gain > 0. && audible, t);
                 } else {
                     slot.dying = None;
                 }
@@ -503,7 +514,12 @@ impl Book {
             .iter()
             .filter_map(|v| v["playerId"].as_u64())
             .collect();
-        self.interviews.retain(|id, _| retained.contains(id));
+        self.interviews.retain(|id, slot| {
+            if retained.contains(id) { return true; }
+            slot.available = false;
+            slot.play_at = None;
+            t >= slot.last_seen && t - slot.last_seen <= 2000
+        });
         for entry in entries {
             let Some(id) = entry["playerId"].as_u64() else {
                 continue;
@@ -530,6 +546,8 @@ impl Book {
                     id,
                     Interview {
                         entry: entry.clone(),
+                        available: true,
+                        last_seen: t,
                         clip,
                         handled: entry["playStarted"].as_u64().unwrap_or(0),
                         play_at: None,
@@ -538,6 +556,8 @@ impl Book {
                 );
             }
             let slot = self.interviews.get_mut(&id).unwrap();
+            slot.available = true;
+            slot.last_seen = t;
             slot.entry = entry.clone();
             let play = entry["playStarted"].as_u64().unwrap_or(0);
             if state["gameState"] == 2 {
@@ -559,7 +579,7 @@ impl Book {
     }
     fn interview_input(&mut self, player: u64, raw: f32, stamp: u64) {
         for slot in self.interviews.values_mut() {
-            if !slot.entry["visible"]
+            if !slot.available || !slot.entry["visible"]
                 .as_array()
                 .is_some_and(|ids| ids.iter().any(|id| *id == player))
             {
@@ -636,7 +656,7 @@ impl Book {
         let mut mixed = [0.; 2];
         let id = peer.player;
         let allowed = peer.allowed;
-        let dying = peer.dying.as_mut().map_or(0., |d| d.sample(raw, stamp));
+        let dying = peer.dying.as_mut().map_or(0., |d| d.sample(raw, stamp)) * peer.dying_gain;
         let mega = peer.mega.as_mut().map_or(0., |m| m.sample(raw, allowed));
         let echo = peer
             .echo
@@ -712,6 +732,45 @@ impl Book {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn dying_message_fades_with_distance_for_living_and_ghost_listeners() {
+        let entry = serde_json::json!({"x":0.,"y":0.,"range":10.});
+        for dead in [false, true] {
+            let mut listener = serde_json::json!({"x":0.,"y":0.,"isDead":dead});
+            assert_eq!(dying_gain(&listener, &entry, true), 1.);
+            listener["x"] = serde_json::json!(5.);
+            assert_eq!(dying_gain(&listener, &entry, true), 0.5);
+            listener["x"] = serde_json::json!(10.);
+            assert_eq!(dying_gain(&listener, &entry, true), 0.);
+            assert_eq!(dying_gain(&listener, &entry, false), 0.);
+        }
+    }
+    #[test]
+    fn interview_clip_survives_a_short_state_gap_without_recording_missing_state() {
+        let mut book = Book::default();
+        let mut state = serde_json::json!({"mod":"NoS","gameState":1,"lobbyCode":"ABCDEF","nosAddonIds":["tanuki.bcl.roles"],
+            "players":[{"id":0,"clientId":10,"isLocal":true,"x":0.,"y":0.}],
+            "nosInterviews":[{"playerId":0,"started":10000,"seconds":1,"visible":[0],"stopped":0,"playStarted":0}]});
+        let prefs = Preferences::default(); let shared = serde_json::json!({}); let clients = serde_json::Map::new();
+        book.update_at(&state, &prefs, &shared, &clients, true, true, 10000);
+        book.interview_input(0, 0.5, 10000 * 48);
+        let entry = state["nosInterviews"][0].clone();
+        state["nosInterviews"] = serde_json::json!([]);
+        book.update_at(&state, &prefs, &shared, &clients, true, true, 10100);
+        book.interview_input(0, 0.9, 10100 * 48);
+        assert!(!book.interviews[&0].available);
+        state["nosInterviews"] = serde_json::json!([entry]);
+        state["nosInterviews"][0]["stopped"] = serde_json::json!(10200);
+        state["nosInterviews"][0]["playStarted"] = serde_json::json!(11000);
+        state["gameState"] = serde_json::json!(2);
+        book.update_at(&state, &prefs, &shared, &clients, true, true, 11000);
+        assert_eq!(book.interviews[&0].clip.data[0], 0.5);
+        assert_eq!(book.interviews[&0].clip.data[4800], 0.);
+        assert_eq!(book.next(false), [0.5, 0.5]);
+        state["nosInterviews"] = serde_json::json!([]);
+        book.update_at(&state, &prefs, &shared, &clients, true, true, 13001);
+        assert!(book.interviews.is_empty());
+    }
     #[test]
     fn absent_addon_ignores_stale_recordings_and_releases_previous_capture() {
         let mut b = Book::default();
@@ -795,6 +854,8 @@ mod tests {
         b.interviews.insert(
             1,
             Interview {
+                available: true,
+                last_seen: 0,
                 entry,
                 clip,
                 handled: 0,

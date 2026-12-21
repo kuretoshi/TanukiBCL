@@ -524,8 +524,10 @@ export default class GameReader {
 							(address, size) => readBuffer(this.amongUs!.handle, address, size)
 						)
 					: undefined;
-			if (this.loadedMod.id !== 'NoS' || state === GameState.MENU) this.nosSnapshot.reset();
-			nosAddonLink.close();
+			if (this.loadedMod.id !== 'NoS' || state === GameState.MENU) {
+				this.nosSnapshot.reset();
+				nosAddonLink.close();
+			}
 			const nosLobbyColors =
 				this.loadedMod.id === 'NoS' && !this.is_linux && state === GameState.LOBBY
 					? this.nosPalette.update(this.pid, (address, size) => readBuffer(this.amongUs!.handle, address, size))

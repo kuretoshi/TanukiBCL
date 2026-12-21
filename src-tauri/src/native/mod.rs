@@ -283,12 +283,17 @@ impl Backend {
                 let Some(text)=result? else{return Ok(json!(false));};
                 let state=self.state.lock().unwrap().clone();
                 if !permitted(&state,player)||!self.local_speech.enabled()||mods::addon::now().saturating_sub(at)>5000{return Ok(json!(false));}
-                let mut link=self.addon_link.lock().unwrap();let live=link.speech_state();
-                if live["session"]!=session{return Ok(json!(false));}
                 let mut sent=false;
                 for job in jobs {
-                    if live_speech::current(&job,&live,mods::addon::now()) && crate::voice::speech::matches(&text,&job,true) && self.live_speech.lock().unwrap().accept(&job) {
-                        sent=link.speech_command(&state,"word",session,player,job["request"].as_u64().unwrap_or(0),job["kind"].as_str().unwrap_or(""),"")||sent;
+                    // Dictionary work must not hold the addon link lock. Recheck
+                    // the live session/job after conversion before sending.
+                    if !crate::voice::speech::matches(&text,&job,true) { continue; }
+                    let state=self.state.lock().unwrap().clone();
+                    if !permitted(&state,player)||!self.local_speech.enabled()||mods::addon::now().saturating_sub(at)>5000 { continue; }
+                    let mut link=self.addon_link.lock().unwrap();let live=link.speech_state();
+                    let mut requests=self.live_speech.lock().unwrap();
+                    if live["session"]==session && live_speech::current(&job,&live,mods::addon::now()) && !requests.handled(&job) {
+                        if link.speech_command(&state,"word",session,player,job["request"].as_u64().unwrap_or(0),job["kind"].as_str().unwrap_or(""),"") { requests.accept(&job); sent=true; }
                     }
                 }
                 return Ok(json!(sent));
@@ -341,7 +346,7 @@ impl Backend {
                         );
                     }
                 } else {
-                    link.speech_command(
+                    return Ok(json!(link.speech_command(
                         &state,
                         "word",
                         text(0),
@@ -349,7 +354,7 @@ impl Backend {
                         get(2).as_u64().unwrap_or(0),
                         text(3),
                         text(4),
-                    );
+                    )));
                 }
                 return Ok(Value::Null);
             }

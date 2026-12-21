@@ -22,8 +22,32 @@ export function normaliseSpeech(text: string): string {
 }
 export function heardForbiddenWord(text: unknown, words: readonly string[], final: boolean): boolean {
 	if (!final || typeof text !== 'string' || text.length > 4096) return false;
-	const normal = normaliseSpeech(text);
-	return words.some((word) => normaliseSpeech(word).length >= 2 && normal.includes(normaliseSpeech(word)));
+	const normal = normaliseForbiddenSpeech(text);
+	return words.some((word) => {
+		const forbidden = normaliseForbiddenSpeech(word);
+		return forbidden.length >= 2 && normal.includes(forbidden);
+	});
+}
+function normaliseForbiddenSpeech(text: string): string {
+	// SenseVoice can spell the same name as ジイル or ジール. Expand only
+	// kana prolonged marks, without fuzzy substitutions or changing hero words.
+	const groups = [
+		'ぁあかがさざただなはばぱまゃやらゎわゕ',
+		'ぃいきぎしじちぢにひびぴみりゐ',
+		'ぅうくぐすずつづぬふぶぷむゅゆるゔ',
+		'ぇえけげせぜてでねへべぺめれゑゖ',
+		'ぉおこごそぞとどのほぼぽもょよろを',
+	];
+	let result = '';
+	// IME leaves this initialism as Latin letters. Keep its spoken reading
+	// equivalent, without rewriting letters inside English words such as song.
+	const reading = normaliseSpeech(text).replace(/(^|[^a-z])ng(?=$|[^a-z])/g, '$1えぬじー');
+	for (const c of reading) {
+		const previous = result.at(-1);
+		const vowel = (c === 'ー' || c === 'う') && previous ? groups.findIndex((group) => group.includes(previous)) : -1;
+		result += c === 'ー' && vowel >= 0 ? 'あいうえお'[vowel] : c === 'う' && vowel === 4 ? 'お' : c;
+	}
+	return result;
 }
 export interface HeroSpeechState {
 	localNeuralConfigured?: boolean;
@@ -49,9 +73,5 @@ export function heardTransformation(text: unknown, words: readonly string[], fin
 	if (words.some((word) => normaliseSpeech(word).length >= 2 && normal.includes(normaliseSpeech(word)))) return true;
 	// Observed SenseVoice substitution; keep this exact, final-only and scoped
 	// to the configured hero trigger, just like the default 変身/返信 correction.
-	return (
-		final &&
-		normal === '乗着' &&
-		words.some((word) => ['蒸着', 'じょうちゃく'].includes(normaliseSpeech(word)))
-	);
+	return final && normal === '乗着' && words.some((word) => ['蒸着', 'じょうちゃく'].includes(normaliseSpeech(word)));
 }

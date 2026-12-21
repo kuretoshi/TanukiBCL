@@ -26,6 +26,7 @@ mod routing_probe;
 mod settings;
 mod signaling;
 pub(crate) mod speech;
+mod japanese_reading;
 
 use model::*;
 use serde::{Deserialize, Serialize};

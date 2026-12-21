@@ -14,7 +14,9 @@ import { verifyRemoteDebugPassword } from '../../main/remoteDebugAuth';
 import { setVoiceDebugEnabled } from '../../main/GameReader';
 import { readDebugLog } from './logger';
 import { checkPlayerBan, managePlayerBans } from '../../main/playerBans';
-import { findSnrBundledCosmeticFile } from '../../main/snrBundleCosmeticsClient';
+import { findSnrBundledCosmetic } from '../../main/snrBundleCosmeticsClient';
+const findSnrBundledCosmeticFile = async (...args: Parameters<typeof findSnrBundledCosmetic>) =>
+	(await findSnrBundledCosmetic(...args))?.file;
 import releaseBase from '../../../src-tauri/release-base.json';
 
 // Window objects only route messages to the Rust host.
