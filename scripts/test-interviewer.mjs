@@ -188,6 +188,29 @@ try {
 		);
 		a.disconnect();
 	}
+	// A short IPC snapshot gap must stop capture without erasing saved PCM.
+	const gapContext = context(), gapAudio = createInterviewerRecording(gapContext, gapContext.createGain());
+	const gapSource = gapContext.createGain();
+	gapAudio.setInput('local', gapSource, 1, () => true);
+	const gapEntry = { ...entry, started: 40000, visible: [1] };
+	gapAudio.update([gapEntry], true, false, 1, 40000);
+	gapContext.currentTime = .5;
+	const gapProcessor = gapSource.connections.find(n => n.onaudioprocess);
+	feed(gapProcessor, .5);
+	gapAudio.update([], true, false, 1, 40500);
+	assert.equal(gapSource.connections.some(n => n.onaudioprocess), false, 'missing state suspends microphone capture immediately');
+	const gapSaved = { ...gapEntry, stopped: 41000, visible: [], playStarted: 0 };
+	gapAudio.update([gapSaved], true, true, 1, 41100);
+	gapAudio.update([{ ...gapSaved, playStarted: 41200 }], true, true, 1, 41200);
+	assert.deepEqual(Array.from(gapContext.played.at(-1).buffer.getChannelData(0)), [.5,.5,.5,.5,0,0,0,0],
+		'a short state gap preserves the existing recording for meeting playback');
+	gapAudio.update([], true, true, 1, 41300);
+	gapAudio.update([], true, true, 1, 43500);
+	gapAudio.update([gapSaved], true, true, 1, 43600);
+	gapAudio.update([{ ...gapSaved, playStarted: 43700 }], true, true, 1, 43700);
+	assert(Array.from(gapContext.played.at(-1).buffer.getChannelData(0)).every(v => v === 0),
+		'a gap beyond two seconds discards the old recording');
+	gapAudio.disconnect();
 	console.log(
 		'PASS interviewer: IPC validation, own/visible voices, dynamic visibility, partial meeting save, overwrite, replay, mute, expiry, cleanup and all-participant playback'
 	);

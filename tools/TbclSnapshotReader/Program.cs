@@ -32,6 +32,22 @@ internal static class Program
     {
         try
         {
+            if (OperatingSystem.IsWindows() && args.Length == 1 && args[0] == "japanese-reading")
+            {
+                Console.InputEncoding = Encoding.UTF8;
+                Console.OutputEncoding = new UTF8Encoding(false);
+                // stdin avoids exposing recognized speech in process command lines.
+                var input = new StringBuilder();
+                for (int c; (c = Console.Read()) >= 0;)
+                {
+                    if (input.Length >= 32768) throw new ArgumentException("Reading request too large");
+                    input.Append((char)c);
+                }
+                var texts = JsonSerializer.Deserialize<string[]>(input.ToString())
+                    ?? throw new ArgumentException("Invalid reading request");
+                Console.WriteLine(JsonSerializer.Serialize(JapaneseReading.Read(texts)));
+                return;
+            }
             if (args.Length < 2)
                 throw new ArgumentException(
                     "Usage: TbclSnapshotReader resolve <pid> [metadata.json] | read <pid> <metadata.json>");

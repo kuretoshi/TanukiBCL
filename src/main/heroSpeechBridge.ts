@@ -7,7 +7,8 @@ import { createSocket, type Socket } from 'node:dgram';
 import type { IpcMain } from 'electron';
 import { GameState, type AmongUsState } from '../common/AmongUsState';
 import type { HeroSpeechPlayer } from '../common/HeroSpeech';
-import { heardTransformation, heardForbiddenWord } from '../common/HeroSpeech';
+import { heardTransformation } from '../common/HeroSpeech';
+import { matchForbiddenSpeech } from './japaneseReading';
 import { hasTanukiAddon } from '../common/tanukiAddon';
 import { validStoneWord } from '../common/VoiceStoneSpeech';
 interface Descriptor {
@@ -88,6 +89,36 @@ export function registerHeroSpeechBridge(
 	const liveHandled = new Set<string>();
 	const liveLastClip = new Map<number, number>();
 	const identity = (p: HeroSpeechPlayer) => JSON.stringify([p.playerId, p.kind, p.request, p.words]);
+	async function acceptForbidden(session: unknown, player: unknown, request: unknown, text: unknown): Promise<boolean> {
+		const d = descriptor();
+		const job = d?.players.find(
+			(p) => p.kind === 'ng' && p.playerId === player && p.request === request && p.request > 0
+		);
+		if (
+			!d ||
+			d.token !== session ||
+			!job ||
+			job.expires <= Date.now() ||
+			!permitted(player) ||
+			liveHandled.has(identity(job))
+		)
+			return false;
+		if (!(await matchForbiddenSpeech(text, job.words))) return false;
+		const live = descriptor();
+		if (
+			!live ||
+			live.token !== session ||
+			!permitted(player) ||
+			!live.players.some((p) => sameJob(job, p)) ||
+			liveHandled.has(identity(job))
+		)
+			return false;
+		const sent = live.unified
+			? nosAddonLink.sendCommand(live.pid, 'word', { playerId: player, request, speechKind: 'ng' })
+			: (send(`TBCLHS2|${live.token}|word|${Date.now()}|${player}|${request}|ng`, live.port), true);
+		if (sent) liveHandled.add(identity(job));
+		return sent;
+	}
 	function sameJob(a: HeroSpeechPlayer, b: HeroSpeechPlayer): boolean {
 		return identity(a) === identity(b) && b.request > 0 && b.expires > Date.now();
 	}
@@ -182,6 +213,9 @@ export function registerHeroSpeechBridge(
 		cancelLocal();
 		localStoneWorker.close();
 	});
+	ipc.handle('NOS_NG_SPEECH_WORD', (event, session: unknown, player: unknown, request: unknown, text: unknown) =>
+		isMainRenderer(event.sender.id) ? acceptForbidden(session, player, request, text) : false
+	);
 	ipc.handle(
 		'HERO_SPEECH_LOCAL_TRANSCRIBE',
 		async (event, session: unknown, player: unknown, refs: unknown, capturedAt: unknown, bytes: unknown) => {
@@ -238,13 +272,15 @@ export function registerHeroSpeechBridge(
 					return false;
 				let sent = false;
 				for (const job of jobs) {
+					if (job.kind === 'ng') {
+						sent = (await acceptForbidden(session, player, job.request, text)) || sent;
+						continue;
+					}
 					const key = identity(job);
 					if (
 						liveHandled.has(key) ||
 						!live.players.some((p) => sameJob(job, p)) ||
-						!(job.kind === 'ng'
-							? heardForbiddenWord(text, job.words, true)
-							: heardTransformation(text, job.words, true))
+						!heardTransformation(text, job.words, true)
 					)
 						continue;
 					liveHandled.add(key);
@@ -256,10 +292,7 @@ export function registerHeroSpeechBridge(
 								speechKind: job.kind,
 							}) || sent;
 					else {
-						send(
-							`TBCLHS2|${live.token}|word|${Date.now()}|${player}|${job.request}|${job.kind === 'ng' ? 'ng' : 'henshin'}`,
-							live.port
-						);
+						send(`TBCLHS2|${live.token}|word|${Date.now()}|${player}|${job.request}|henshin`, live.port);
 						sent = true;
 					}
 				}

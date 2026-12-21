@@ -22,8 +22,29 @@ export function normaliseSpeech(text: string): string {
 }
 export function heardForbiddenWord(text: unknown, words: readonly string[], final: boolean): boolean {
 	if (!final || typeof text !== 'string' || text.length > 4096) return false;
-	const normal = normaliseSpeech(text);
-	return words.some((word) => normaliseSpeech(word).length >= 2 && normal.includes(normaliseSpeech(word)));
+	const normal = normaliseForbiddenSpeech(text);
+	return words.some((word) => {
+		const forbidden = normaliseForbiddenSpeech(word);
+		return forbidden.length >= 2 && normal.includes(forbidden);
+	});
+}
+function normaliseForbiddenSpeech(text: string): string {
+	// SenseVoice can spell the same name as ジイル or ジール. Expand only
+	// kana prolonged marks, without fuzzy substitutions or changing hero words.
+	const groups = [
+		'ぁあかがさざただなはばぱまゃやらゎわゕ',
+		'ぃいきぎしじちぢにひびぴみりゐ',
+		'ぅうくぐすずつづぬふぶぷむゅゆるゔ',
+		'ぇえけげせぜてでねへべぺめれゑゖ',
+		'ぉおこごそぞとどのほぼぽもょよろを',
+	];
+	let result = '';
+	for (const c of normaliseSpeech(text)) {
+		const previous = result.at(-1);
+		const vowel = (c === 'ー' || c === 'う') && previous ? groups.findIndex((group) => group.includes(previous)) : -1;
+		result += c === 'ー' && vowel >= 0 ? 'あいうえお'[vowel] : c === 'う' && vowel === 4 ? 'お' : c;
+	}
+	return result;
 }
 export interface HeroSpeechState {
 	localNeuralConfigured?: boolean;

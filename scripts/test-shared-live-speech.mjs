@@ -64,6 +64,8 @@ try {
 	const mock = {
 		name: 'native-mock',
 		setup(b) {
+			b.onResolve({ filter: /\.\/japaneseReading$/ }, () => ({ path: 'reading', namespace: 'reading' }));
+			b.onLoad({ filter: /.*/, namespace: 'reading' }, () => ({contents: `import {heardForbiddenWord} from ${JSON.stringify(join(process.cwd(),'src/common/HeroSpeech.ts').replaceAll('\\','/'))}; export const matchForbiddenSpeech=async(text,words)=>heardForbiddenWord(text,words,true);`, resolveDir: process.cwd()}));
 			b.onResolve({ filter: /\.\/localStoneSpeech$/ }, () => ({ path: 'local', namespace: 'mock' }));
 			b.onResolve({ filter: /\.\/nosAddonLink$/ }, () => ({ path: 'link', namespace: 'mock' }));
 			b.onLoad({ filter: /.*/, namespace: 'mock' }, ({ path }) => ({

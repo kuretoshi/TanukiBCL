@@ -2,7 +2,6 @@ import { StonePcm, stoneAudioWindow } from '../../common/VoiceStoneAudio';
 import { LiveSpeechAudio } from '../../common/LiveSpeechAudio';
 import {
 	heardTransformation,
-	heardForbiddenWord,
 	shouldRecogniseSpeech,
 	type SpeechPlatform,
 	type HeroSpeechState,
@@ -560,8 +559,17 @@ export class HeroSpeech {
 			}
 			return;
 		}
-		const matched =
-			job.kind === 'ng' ? heardForbiddenWord(text, job.words, final) : heardTransformation(text, job.words, final);
+		if (job.kind === 'ng') {
+			if (final && typeof text === 'string' && text.length <= 4096)
+				void ipcRenderer
+					.invoke('NOS_NG_SPEECH_WORD', capture.session, job.playerId, job.request, text)
+					.then((sent: unknown) => {
+						if (sent === true && this.current(capture)) this.handled.add(this.jobKey(job));
+					})
+					.catch(() => {});
+			return;
+		}
+		const matched = heardTransformation(text, job.words, final);
 		if (!matched) {
 			if (job.kind === 'hero') capture.partialAt = 0;
 			return;

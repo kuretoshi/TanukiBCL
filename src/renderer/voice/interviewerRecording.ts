@@ -3,6 +3,8 @@ import { createRecordingCapture } from './recordingCapture';
 
 interface Slot {
 	entry: InterviewState;
+	available: boolean;
+	lastSeen: number;
 	data: Float32Array;
 	start: number;
 	end: number;
@@ -43,7 +45,7 @@ export function createInterviewerRecording(context: AudioContext, destination: A
 	}
 	function syncCapture(input: Input) {
 		for (const slot of slots.values()) {
-			if (slot.entry.visible.includes(input.id) && context.currentTime < slot.end) {
+			if (slot.available && slot.entry.visible.includes(input.id) && context.currentTime < slot.end) {
 				input.capture.setActive(true);
 				return;
 			}
@@ -57,7 +59,7 @@ export function createInterviewerRecording(context: AudioContext, destination: A
 		for (const slot of slots.values()) capture(slot, input.id, data, at);
 	}
 	function capture(slot: Slot, id: number, data: Float32Array, at: number) {
-		if (!slot.entry.visible.includes(id) || at >= slot.end) return;
+		if (!slot.available || !slot.entry.visible.includes(id) || at >= slot.end) return;
 		const offset = Math.round((at - slot.start) * context.sampleRate);
 		const limit = Math.min(slot.data.length, Math.floor((slot.end - slot.start) * context.sampleRate));
 		const first = Math.max(0, -offset),
@@ -95,6 +97,8 @@ export function createInterviewerRecording(context: AudioContext, destination: A
 			const start = context.currentTime - (now - entry.started) / 1000;
 			slot = {
 				entry,
+				available: true,
+				lastSeen: now,
 				data: new Float32Array(Math.ceil(entry.seconds * context.sampleRate)),
 				start,
 				end: start + entry.seconds,
@@ -102,6 +106,8 @@ export function createInterviewerRecording(context: AudioContext, destination: A
 			};
 			slots.set(entry.playerId, slot);
 		}
+		slot.available = true;
+		slot.lastSeen = now;
 		slot.entry = entry;
 		slot.end = slot.start + (entry.stopped ? (entry.stopped - entry.started) / 1000 : entry.seconds);
 		if (meeting) play(slot, now);
@@ -136,7 +142,11 @@ export function createInterviewerRecording(context: AudioContext, destination: A
 			for (const [id, slot] of slots) {
 				if (retained.has(id)) continue;
 				stop(slot);
-				slots.delete(id);
+				slot.available = false;
+				// Pause immediately on an IPC gap; retain existing PCM briefly so
+				// reconnecting does not replace a valid clip with an empty one.
+				if (!active || !Number.isFinite(now) || now < slot.lastSeen || now - slot.lastSeen > 2000)
+					slots.delete(id);
 			}
 			for (const entry of valid) updateEntry(entry, meeting, now);
 			for (const input of inputs.values()) syncCapture(input);

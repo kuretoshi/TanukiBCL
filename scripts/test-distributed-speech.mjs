@@ -33,6 +33,18 @@ try {
  assert(!common.heardForbiddenWord('インポスター',['インポスター'],false),'partial text cannot kill');
  assert(!common.heardForbiddenWord('クルーメイト',['インポスター'],true));
  assert(common.heardForbiddenWord('ＴＡＳＫ',['task'],true));
+ assert(common.heardForbiddenWord('ジールと申します',['ジイル'],true),'observed shared-model long vowel spelling still matches the spoken NG name');
+ assert(common.heardForbiddenWord('ジイルと申します',['ジール'],true),'explicit vowel and prolonged mark match in either direction');
+ assert(common.heardForbiddenWord('じーると申します',['ｼﾞｲﾙ'],true),'kana and width normalization preserve long vowels');
+ for(const other of ['ジルと申します','ジエルと申します','ジュールと申します'])
+  assert(!common.heardForbiddenWord(other,['ジイル'],true),'different pronunciation cannot cause an NG death');
+ assert(!common.heardForbiddenWord('ジールと申します',['ジイル'],false),'a partial long vowel result cannot kill');
+ assert(common.heardForbiddenWord('これは醤油です',['醤油'],true));
+ assert(common.heardForbiddenWord('これはしょうゆです',['醤油','しょうゆ'],true),'explicit reading supports kanji/kana ASR spelling');
+ assert(common.heardForbiddenWord('これはしょーゆです',['醤油','しょうゆ'],true),'soy sauce reading accepts a kana prolonged sound mark');
+ assert(common.heardForbiddenWord('しょうゆの場合です',['しょーゆ'],true),'o-u and prolonged o match in either direction');
+ assert(!common.heardForbiddenWord('これはしおです',['醤油','しょうゆ'],true),'a different condiment cannot cause an NG death');
+ assert(!common.heardTransformation('ジール',['ジイル'],true),'long vowel correction is restricted to NG matching');
  assert(common.heardTransformation('蒸着',['蒸着','じょうちゃく'],true));
  assert(common.heardTransformation('ジョウ チャク',['蒸着','じょうちゃく'],false));
  for (const words of [['蒸着','じょうちゃく'],['蒸着'],['蒸着','ジョウチャク']]) {
@@ -66,7 +78,14 @@ try {
  assert(!validHeroSpeechDescriptor({...envelope,players:[{...stoneJob,maxCharacters:13}]},99,10000));
  const sent=[], recognizers=[];
  let snapshot;
- globalThis.speechTestIpc={invoke:async()=>snapshot, send:(...args)=>sent.push(args)};
+ const ngSent=new Set();
+ globalThis.speechTestIpc={invoke:async(channel,session,player,request,text)=>{
+  if(channel!=='NOS_NG_SPEECH_WORD') return snapshot;
+  const job=snapshot?.players.find(p=>p.kind==='ng'&&p.playerId===player&&p.request===request);
+  const key=JSON.stringify([session,player,request]);
+  if(!job||ngSent.has(key)||!common.heardForbiddenWord(text,job.words,true)) return false;
+  ngSent.add(key); sent.push(['NOS_HERO_SPEECH_WORD',session,player,request,'ng']); return true;
+ }, send:(...args)=>sent.push(args)};
  globalThis.setInterval=()=>0; globalThis.clearInterval=()=>{};
  let now=10000; Date.now=()=>now;
  const fakeModel={terminate(){},KaldiRecognizer:class {
