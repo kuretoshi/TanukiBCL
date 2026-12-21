@@ -25,7 +25,7 @@ import { createMegaphoneRecording } from './megaphoneRecording';
 import { createParrotRecording } from './parrotRecording';
 import { createInterviewerRecording } from './interviewerRecording';
 import { HeroSpeech } from './heroSpeech';
-import { createDyingVoiceRecording, inDyingVoiceRange } from './dyingVoiceRecording';
+import { createDyingVoiceRecording, dyingVoiceDistanceGain } from './dyingVoiceRecording';
 import { selectVoiceEffect, shouldApplyRainbowStarEcho } from './voiceEffectRules';
 
 import { prepareSourceFilter, disconnectProcessingEffect } from './sourceFilterEffect';
@@ -916,14 +916,16 @@ export class AudioController extends TypedEmitter<AudioControllerEvents> {
 				() => !this.deafenedState && !other.disconnected && !this.interviewMuted.has(peerId)
 			);
 			const message = state.nosDyingVoices?.find((entry) => entry.playerId === other.id);
-			const nearMessage = inDyingVoiceRange(message, me, state.gameState === GameState.TASKS);
+			const messageGain = dyingVoiceDistanceGain(message, me, state.gameState === GameState.TASKS);
 			peer.dyingVoiceRecording?.update(
 				message,
 				state.mod === 'NoS' &&
 					(state.gameState === GameState.TASKS || state.gameState === GameState.DISCUSSION) &&
 					other.isDead &&
 					!other.disconnected,
-				nearMessage && !this.deafenedState
+				messageGain > 0 && !this.deafenedState,
+				Date.now(),
+				messageGain
 			);
 			peer.megaphoneRecording?.update(
 				state.nosMegaphones?.find((entry) => entry.playerId === other.id),

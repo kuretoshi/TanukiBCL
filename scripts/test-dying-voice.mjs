@@ -36,10 +36,18 @@ try {
  await save({ ...document, players: [entry, entry] }); assert.deepEqual(readDyingVoiceState(123, 10000, p), [], 'duplicate players rejected');
  await save({ ...document, players: [entry, { ...entry, playerId: 2 }] });
  assert.equal(readDyingVoiceState(123, 10000, p).length, 2, 'separate messages at the same coordinates do not overwrite each other');
- const { createDyingVoiceRecording, inDyingVoiceRange } = await load(process.env.TANUKI_DYING_VOICE_SOURCE ?? 'src/renderer/voice/dyingVoiceRecording.ts', 'audio');
+ const { createDyingVoiceRecording, inDyingVoiceRange, dyingVoiceDistanceGain } = await load(process.env.TANUKI_DYING_VOICE_SOURCE ?? 'src/renderer/voice/dyingVoiceRecording.ts', 'audio');
  const listener = { isDead: false, disconnected: false, x: 1, y: 2 };
  assert.equal(inDyingVoiceRange(entry, listener, true), true);
- assert.equal(inDyingVoiceRange(entry, { ...listener, isDead: true }, true), false, 'ghosts cannot trigger playback');
+ assert.equal(inDyingVoiceRange(entry, { ...listener, isDead: true }, true), true, 'ghosts hear nearby messages');
+ assert.equal(dyingVoiceDistanceGain(entry, listener, true), 1);
+ for (const isDead of [false, true]) {
+  assert.equal(dyingVoiceDistanceGain(entry, { ...listener, isDead, x: 2.25 }, true), .5);
+  assert(dyingVoiceDistanceGain(entry, { ...listener, isDead, x: 3.499 }, true) < .001);
+  assert.equal(dyingVoiceDistanceGain(entry, { ...listener, isDead, x: 3.5 }, true), 0);
+ }
+ assert.equal(dyingVoiceDistanceGain(entry, { ...listener, x: NaN }, true), 0);
+ assert.equal(dyingVoiceDistanceGain({ ...entry, range: 0 }, listener, true), 0);
  assert.equal(inDyingVoiceRange(entry, listener, false), false, 'meetings cannot trigger playback');
  assert.equal(inDyingVoiceRange(entry, { ...listener, disconnected: true }, true), false);
  assert.equal(inDyingVoiceRange(entry, { ...listener, x: 10 }, true), false, 'out of range cannot trigger playback');
@@ -55,7 +63,11 @@ try {
   assert.deepEqual(Array.from(ctx.played[0].buffer.getChannelData(0)), [.25, .5], 'only death window captured');
   assert.equal(ctx.nodes.some(n => n.type === 'highpass'), true, 'radio highpass applied');
   assert.equal(ctx.nodes.some(n => n.type === 'lowpass'), true, 'radio lowpass applied');
-  audio.update(entry, true, true, 11002); assert.equal(ctx.played.length, 1, 'no replay while standing inside');
+  audio.update(entry, true, true, 11002, .5); assert.equal(ctx.played.length, 1, 'distance changes do not restart playback');
+  assert.equal(ctx.nodes[2].gain.value, .5, 'recorded output receives distance attenuation');
+  audio.setVolume(.8); assert.equal(ctx.nodes[2].gain.value, .4, 'player volume preserves attenuation');
+  audio.update(entry, true, true, 11002, .25); assert.equal(ctx.nodes[2].gain.value, .2, 'movement updates gain without replay');
+  audio.setVolume(1);
   audio.update(entry, true, false, 11003); assert.equal(ctx.played[0].stopped, true, 'leaving stops playback');
   audio.update(entry, true, true, 11004); assert.equal(ctx.played.length, 2, 're-entry replays');
   audio.setVolume(0); assert.equal(ctx.played[1].stopped, true, 'mute stops playback');
