@@ -272,13 +272,20 @@ export function registerHeroSpeechBridge(
 	);
 	ipc.handle(
 		'VOICE_STONE_LOCAL_TRANSCRIBE',
-		async (event, session: unknown, player: unknown, request: unknown, bytes: unknown) => {
+		async (
+			event,
+			session: unknown,
+			player: unknown,
+			request: unknown,
+			bytes: unknown,
+			includeDetails: unknown = false
+		) => {
 			if (
 				!isMainRenderer(event.sender.id) ||
 				!localSpeechStatus().enabled ||
 				!(bytes instanceof Uint8Array) ||
 				!validStoneWav(bytes) ||
-				!permitted(player)
+				!permittedStoneOwner(player)
 			)
 				return false;
 			const d = descriptor();
@@ -299,12 +306,14 @@ export function registerHeroSpeechBridge(
 			localPending.set(id, controller);
 			const timer = setTimeout(() => controller.abort(), Math.min(18000, job.expires - Date.now()));
 			try {
-				const word = await localStoneWorker.transcribe(bytes, job.maxCharacters!, controller.signal);
+				const result = await localStoneWorker.transcribeStone(bytes, job.maxCharacters!, controller.signal);
 				const live = descriptor();
 				if (
-					!word ||
+					!result ||
 					controller.signal.aborted ||
+					localPending.get(id) !== controller ||
 					!localSpeechStatus().enabled ||
+					!permittedStoneOwner(player) ||
 					live?.token !== session ||
 					!live.players.some(
 						(p) =>
@@ -317,6 +326,8 @@ export function registerHeroSpeechBridge(
 				)
 					return false;
 				if (!live.unified) return false;
+				const word = validStoneWord(result.word, job.maxCharacters!) ? result.word : undefined;
+				if (!word) return includeDetails === true ? { text: result.text, sent: false } : false;
 				const sent = nosAddonLink.sendCommand(live.pid, 'word', {
 					playerId: player,
 					request,
@@ -324,10 +335,10 @@ export function registerHeroSpeechBridge(
 					word,
 				});
 				if (sent) localSubmitted.add(id);
-				return sent;
+				return includeDetails === true ? { text: result.text, word, sent } : sent;
 			} finally {
 				clearTimeout(timer);
-				localPending.delete(id);
+				if (localPending.get(id) === controller) localPending.delete(id);
 			}
 		}
 	);
@@ -351,6 +362,11 @@ export function registerHeroSpeechBridge(
 	function permitted(id: unknown): boolean {
 		const state = getContext().state;
 		return !!state && (state.isHost || state.players.some((p) => p.isLocal && p.id === id));
+	}
+	function permittedStoneOwner(id: unknown): boolean {
+		return (
+			permitted(id) && getContext().state?.players.some((p) => p.id === id && !p.isDead && !p.disconnected) === true
+		);
 	}
 	ipc.on(
 		'NOS_HERO_SPEECH_WORD',

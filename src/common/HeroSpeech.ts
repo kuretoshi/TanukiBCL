@@ -49,9 +49,5 @@ export function heardTransformation(text: unknown, words: readonly string[], fin
 	if (words.some((word) => normaliseSpeech(word).length >= 2 && normal.includes(normaliseSpeech(word)))) return true;
 	// Observed SenseVoice substitution; keep this exact, final-only and scoped
 	// to the configured hero trigger, just like the default 変身/返信 correction.
-	return (
-		final &&
-		normal === '乗着' &&
-		words.some((word) => ['蒸着', 'じょうちゃく'].includes(normaliseSpeech(word)))
-	);
+	return final && normal === '乗着' && words.some((word) => ['蒸着', 'じょうちゃく'].includes(normaliseSpeech(word)));
 }

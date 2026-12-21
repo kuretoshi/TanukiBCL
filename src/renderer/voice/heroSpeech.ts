@@ -12,6 +12,7 @@ import { GameState, type AmongUsState } from '../../common/AmongUsState';
 import { hasTanukiAddon } from '../../common/tanukiAddon';
 import { ipcRenderer } from '../lib/electron-bridge';
 import { recognisedStoneWord } from '../../common/VoiceStoneSpeech';
+import { voiceStoneRecognition } from './voiceStoneRecognition';
 
 type Message = { result?: { text?: string; partial?: string; result?: unknown } };
 interface Recognizer {
@@ -101,6 +102,7 @@ export class HeroSpeech {
 	private enabled = false;
 	private host = false;
 	private local = -1;
+	private localStoneVisible = false;
 	private lobby = '';
 	private state?: HeroSpeechState;
 	private retryAt = 0;
@@ -113,8 +115,13 @@ export class HeroSpeech {
 		}
 		this.lobby = state.lobbyCode;
 		this.host = state.isHost;
-		this.local = state.players.find((p) => p.isLocal)?.id ?? -1;
+		const player = state.players.find((p) => p.isLocal);
+		if (this.local !== (player?.id ?? -1)) voiceStoneRecognition.clear();
+		this.local = player?.id ?? -1;
 		this.enabled = hasTanukiAddon(state) && [GameState.TASKS, GameState.DISCUSSION].includes(state.gameState);
+		this.localStoneVisible =
+			this.enabled && state.gameState === GameState.TASKS && !!player && !player.isDead && !player.disconnected;
+		if (!this.localStoneVisible) voiceStoneRecognition.clear();
 		if (!this.enabled) {
 			if (this.timer !== undefined) clearInterval(this.timer);
 			this.timer = undefined;
@@ -140,6 +147,7 @@ export class HeroSpeech {
 		this.inputs.set(key, { source, player, allowed });
 	}
 	removeInput(key: string): void {
+		if (key === 'local') voiceStoneRecognition.clear();
 		this.removeCaptureForInput(key);
 		this.inputs.delete(key);
 		this.platforms.delete(key);
@@ -193,6 +201,17 @@ export class HeroSpeech {
 			(p) =>
 				p.recognizer !== 'local-neural' && !(state.localNeuralConfigured && (p.kind !== 'stone' || p.request === 0))
 		);
+		const localStone =
+			this.localStoneVisible &&
+			this.inputs.get('local')?.allowed() &&
+			selected.find((p) => p.playerId === this.local && p.kind === 'stone');
+		if (!localStone) voiceStoneRecognition.clear();
+		else if (localStone.request > 0 && localStone.expires > Date.now()) {
+			if (recordedJobs.includes(localStone))
+				voiceStoneRecognition.begin(state.session, this.local, localStone.request, 'sensevoice');
+			else if (jobs.includes(localStone))
+				voiceStoneRecognition.begin(state.session, this.local, localStone.request, 'vosk');
+		} else voiceStoneRecognition.endListening();
 		this.reconcileRecording(recordedJobs, state.session);
 		this.reconcileLive(
 			neural.filter((p) => p.kind !== 'stone'),
@@ -320,15 +339,50 @@ export class HeroSpeech {
 			const wav = capture.recorder.wav();
 			const final = job.recordUntil! <= Date.now();
 			if (final) this.handled.add(this.jobKey(job));
-			if (!wav) continue;
+			if (!wav) {
+				if (final && this.localStoneVisible && job.playerId === this.local)
+					voiceStoneRecognition.result(session, job.playerId, job.request, 'sensevoice', '');
+				continue;
+			}
 			capture.activity.take(Date.now());
 			capture.pending = job.request;
+			if (this.localStoneVisible && job.playerId === this.local)
+				voiceStoneRecognition.processing(session, job.playerId, job.request);
 			void ipcRenderer
-				.invoke('VOICE_STONE_LOCAL_TRANSCRIBE', session, job.playerId, job.request, wav)
-				.then((sent) => {
+				.invoke('VOICE_STONE_LOCAL_TRANSCRIBE', session, job.playerId, job.request, wav, true)
+				.then((response) => {
+					const result = response as { text?: unknown; word?: string; sent?: boolean } | undefined;
+					const sent = response === true || result?.sent === true;
 					if (sent) this.handled.add(this.jobKey(job));
+					if (
+						!this.disposed &&
+						this.localStoneVisible &&
+						capture.input.allowed() &&
+						job.playerId === this.local &&
+						this.state?.session === session
+					) {
+						if (result && typeof result.text === 'string')
+							voiceStoneRecognition.result(
+								session,
+								job.playerId,
+								job.request,
+								'sensevoice',
+								result.text,
+								sent ? result.word : undefined
+							);
+						else if (!sent) voiceStoneRecognition.fail(session, job.playerId, job.request, 'sensevoice');
+					}
 				})
-				.catch(() => {})
+				.catch(() => {
+					if (
+						!this.disposed &&
+						this.localStoneVisible &&
+						capture.input.allowed() &&
+						job.playerId === this.local &&
+						this.state?.session === session
+					)
+						voiceStoneRecognition.fail(session, job.playerId, job.request, 'sensevoice');
+				})
 				.finally(() => {
 					if (capture.pending === job.request) capture.pending = 0;
 				});
@@ -357,6 +411,7 @@ export class HeroSpeech {
 			processor.onaudioprocess = (event) => {
 				if (!this.enabled || this.state?.session !== session || !input.allowed()) {
 					capture.warm = [];
+					if (input.player === this.local) voiceStoneRecognition.clear();
 					return;
 				}
 				const samples = event.inputBuffer.getChannelData(0),
@@ -489,6 +544,16 @@ export class HeroSpeech {
 		if (job.expires <= Date.now() || this.handled.has(this.jobKey(job))) return;
 		if (job.kind === 'stone') {
 			const word = recognisedStoneWord(tokens, final, job.maxCharacters);
+			if (final && this.localStoneVisible && job.playerId === this.local)
+				voiceStoneRecognition.result(
+					capture.session,
+					job.playerId,
+					job.request,
+					'vosk',
+					typeof text === 'string' ? text : '',
+					word,
+					true
+				);
 			if (word) {
 				this.handled.add(this.jobKey(job));
 				ipcRenderer.send('NOS_HERO_SPEECH_WORD', capture.session, job.playerId, job.request, job.kind, word);
@@ -520,6 +585,7 @@ export class HeroSpeech {
 		capture.recognizer.remove();
 	}
 	private clear(): void {
+		voiceStoneRecognition.clear();
 		for (const id of this.live.keys()) this.stopLive(id);
 		this.needsVosk = false;
 		this.model?.terminate();

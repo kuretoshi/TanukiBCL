@@ -13,7 +13,7 @@ try {
 		status: { enabled: true, available: true, error: '' },
 		profile: null,
 		sent,
-		transcribe: async () => {
+		transcribeStone: async () => {
 			modelStarts++;
 			return new Promise((r) => (resolveWord = r));
 		},
@@ -36,7 +36,7 @@ try {
 					b.onLoad({ filter: /.*/, namespace: 'test' }, (arg) => ({
 						contents:
 							arg.path === 'local'
-								? 'export const localSpeechStatus=()=>globalThis.__localMock.status;export const localStoneWorker={idle(){},close(){},transcribe:(...args)=>globalThis.__localMock.transcribe(...args)};'
+								? 'export const localSpeechStatus=()=>globalThis.__localMock.status;export const localStoneWorker={idle(){},close(){},transcribeStone:(...args)=>globalThis.__localMock.transcribeStone(...args)};'
 								: 'export const nosAddonLink={current:()=>globalThis.__localMock.profile,endpoint:()=>12345,sendCommand:(pid,kind,fields)=>{globalThis.__localMock.sent.push({pid,kind,fields});return true;}};',
 					}));
 				},
@@ -122,7 +122,7 @@ try {
 	const pending = send(event, session, 1, 1, wav);
 	await new Promise((r) => setImmediate(r));
 	assert.equal(await send(event, session, 1, 1, wav), false, 'In-flight utterance is not submitted twice');
-	resolveWord('インポスター');
+	resolveWord({ text: 'インポスターです', word: 'インポスター' });
 	assert.equal(await pending, true);
 	assert.equal(sent.at(-1).fields.word, 'インポスター');
 	assert.equal(await send(event, session, 1, 1, wav), false, 'Duplicate local request');
@@ -134,11 +134,53 @@ try {
 	const stale = send(event, session, 1, 2, wav);
 	await new Promise((r) => setImmediate(r));
 	globalThis.__localMock.profile.channels.speech = [];
-	resolveWord('猫');
+	resolveWord({ text: '猫です', word: '猫' });
 	assert.equal(await stale, false, 'Meeting/role removal drops old result');
+	globalThis.__localMock.profile.channels.speech = [job];
+	job.request = 3;
+	const starts = modelStarts;
+	const detailed = send(event, session, 1, 3, wav, true);
+	await new Promise((r) => setImmediate(r));
+	resolveWord({ text: 'インポスターがいました', word: 'インポスター' });
+	assert.deepEqual(await detailed, { text: 'インポスターがいました', word: 'インポスター', sent: true });
+	assert.equal(modelStarts, starts + 1, 'Details and adopted word share one inference');
+	assert.equal(await send(event, session, 1, 3, wav, true), false, 'Details do not bypass duplicate guard');
+	job.request = 4;
+	const sentBefore = sent.length;
+	const noWord = send(event, session, 1, 4, wav, true);
+	await new Promise((r) => setImmediate(r));
+	resolveWord({ text: 'えー、あの' });
+	assert.deepEqual(await noWord, { text: 'えー、あの', sent: false }, 'No adopted word still exposes the transcript');
+	assert.equal(sent.length, sentBefore, 'No word is never sent to the addon');
+	const noDetails = send(event, session, 1, 4, wav, 'true');
+	await new Promise((r) => setImmediate(r));
+	resolveWord({ text: 'えー、あの' });
+	assert.equal(await noDetails, false, 'Only boolean true opts in to transcript details');
+	job.request = 5;
+	const dead = send(event, session, 1, 5, wav, true);
+	await new Promise((r) => setImmediate(r));
+	context.state.players[0].isDead = true;
+	resolveWord({ text: '猫です', word: '猫' });
+	assert.equal(await dead, false, 'Death drops both transcript details and word');
+	assert.equal(await send(event, session, 1, 5, wav, true), false, 'Dead owner does not start inference');
+	context.state.players[0].isDead = false;
+	job.request = 6;
+	const changedSession = send(event, session, 1, 6, wav, true);
+	await new Promise((r) => setImmediate(r));
+	globalThis.__localMock.profile.session = 'b'.repeat(32);
+	resolveWord({ text: '猫です', word: '猫' });
+	assert.equal(await changedSession, false, 'Session replacement cannot expose stale transcript details');
+	globalThis.__localMock.profile.session = session;
+	job.request = 7;
+	const stopped = send(event, session, 1, 7, wav, true);
+	await new Promise((r) => setImmediate(r));
+	handlers.get('NOS_HERO_SPEECH_STOP')(event);
+	resolveWord({ text: '猫です', word: '猫' });
+	assert.equal(await stopped, false, 'Cancellation does not return transcript details');
+	assert.equal(sent.length, sentBefore, 'Invalidated jobs never send a word');
 	close();
 	console.log(
-		'PASS local neural bridge: mode validation, owner/IPC/session/request checks, Japanese placement and late result rejection'
+		'PASS local neural bridge: boolean compatibility, one-inference details/no-word results, ownership/session/duplicate/death/cancel/late result guards'
 	);
 } finally {
 	delete globalThis.__localMock;
