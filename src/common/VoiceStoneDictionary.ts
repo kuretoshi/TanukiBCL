@@ -20,7 +20,8 @@ function reading(value: unknown): string {
 }
 
 export function parseVoiceStoneDictionary(value: unknown): VoiceStoneDictionary {
-	if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('登録辞書の形式が正しくありません。');
+	if (!value || typeof value !== 'object' || Array.isArray(value))
+		throw new Error('登録辞書の形式が正しくありません。');
 	const data = value as Record<string, unknown>;
 	if (data.schema !== 1 || !Array.isArray(data.entries) || data.entries.length > maximumDictionaryEntries)
 		throw new Error('登録辞書は100件までです。');
@@ -28,7 +29,8 @@ export function parseVoiceStoneDictionary(value: unknown): VoiceStoneDictionary 
 	const entries = data.entries.map((item: unknown): VoiceStoneDictionaryEntry => {
 		if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('登録語の形式が正しくありません。');
 		const entry = item as Record<string, unknown>;
-		if (typeof entry.word !== 'string' || entry.word.length > 64) throw new Error('単語は12文字以内で入力してください。');
+		if (typeof entry.word !== 'string' || entry.word.length > 64)
+			throw new Error('単語は12文字以内で入力してください。');
 		const word = entry.word.trim().normalize('NFKC');
 		if (!validStoneWord(word, 12)) throw new Error('単語は空白・記号を含めず、1〜12文字で入力してください。');
 		const identity = word.toLowerCase();
@@ -50,7 +52,11 @@ const matchingText = (value: string) => value.normalize('NFKC').toLowerCase().re
 // A registered compound may span the lightweight tokenizer's boundaries.
 // Leftmost match wins; at the same position prefer the longest spelling.
 // A matched word exceeding the room limit must not fall back to a fragment.
-export function registeredStoneWord(text: string, maximum: number, dictionary: VoiceStoneDictionary): RegisteredStoneWord {
+export function registeredStoneWord(
+	text: string,
+	maximum: number,
+	dictionary: VoiceStoneDictionary
+): RegisteredStoneWord {
 	if (typeof text !== 'string' || text.length > 4096) return { matched: false };
 	const transcript = matchingText(text);
 	let best: { position: number; length: number; word: string } | undefined;
@@ -64,43 +70,72 @@ export function registeredStoneWord(text: string, maximum: number, dictionary: V
 				best = { position, length, word: entry.word };
 		}
 	}
-	return best ? { matched: true, word: validStoneWord(best.word, maximum) ? best.word : undefined } : { matched: false };
+	return best
+		? { matched: true, word: validStoneWord(best.word, maximum) ? best.word : undefined }
+		: { matched: false };
 }
 
-export function registeredStoneTokens(tokens: unknown, final: boolean, maximum: number, dictionary: VoiceStoneDictionary): RegisteredStoneWord {
+export function registeredStoneTokens(
+	tokens: unknown,
+	final: boolean,
+	maximum: number,
+	dictionary: VoiceStoneDictionary
+): RegisteredStoneWord {
 	if (!final || !Array.isArray(tokens) || tokens.length > 64) return { matched: false };
-	const words: string[] = [], runs: string[] = [];
+	const words: string[] = [],
+		runs: string[] = [];
 	let run = '';
 	for (const token of tokens) {
 		const word = typeof token?.word === 'string' && token.word.length <= 64 ? token.word : '';
 		words.push(word);
-		const confident = word && (token.conf === undefined || (typeof token.conf === 'number' && Number.isFinite(token.conf) && token.conf >= 0.55));
+		const confident =
+			word &&
+			(token.conf === undefined ||
+				(typeof token.conf === 'number' && Number.isFinite(token.conf) && token.conf >= 0.55));
 		if (confident) run += word;
-		else { runs.push(run); run = ''; }
+		else {
+			runs.push(run);
+			run = '';
+		}
 	}
 	runs.push(run);
 	const selected = registeredStoneWord(words.join(''), maximum, dictionary);
 	if (!selected.matched || !selected.word) return selected;
 	const word = selected.word;
-	return { matched: true, word: runs.some((text) => {
-		const match = registeredStoneWord(text, maximum, dictionary);
-		return match.matched && match.word === word;
-	}) ? word : undefined };
+	return {
+		matched: true,
+		word: runs.some((text) => {
+			const match = registeredStoneWord(text, maximum, dictionary);
+			return match.matched && match.word === word;
+		})
+			? word
+			: undefined,
+	};
 }
 
 export interface VoiceStoneRoomDictionary extends VoiceStoneDictionary {
- ready: boolean;
- revision: number;
- error?: string;
+	ready: boolean;
+	revision: number;
+	error?: string;
 }
 export const emptyStoneDictionary: VoiceStoneDictionary = { schema: 1, entries: [] };
 export function validRoomStoneDictionary(value: unknown): value is VoiceStoneRoomDictionary {
- if (!value || typeof value !== 'object') return false;
- const d = value as VoiceStoneRoomDictionary;
- if (typeof d.ready !== 'boolean' || !Number.isSafeInteger(d.revision) || d.revision < 0 ||
-     (d.error !== undefined && (typeof d.error !== 'string' || d.error.length > 256))) return false;
- try { parseVoiceStoneDictionary(d); return true; } catch { return false; }
+	if (!value || typeof value !== 'object') return false;
+	const d = value as VoiceStoneRoomDictionary;
+	if (
+		typeof d.ready !== 'boolean' ||
+		!Number.isSafeInteger(d.revision) ||
+		d.revision < 0 ||
+		(d.error !== undefined && (typeof d.error !== 'string' || d.error.length > 256))
+	)
+		return false;
+	try {
+		parseVoiceStoneDictionary(d);
+		return true;
+	} catch {
+		return false;
+	}
 }
 export function roomStoneDictionary(value: unknown): VoiceStoneDictionary {
- return validRoomStoneDictionary(value) && value.ready ? parseVoiceStoneDictionary(value) : emptyStoneDictionary;
+	return validRoomStoneDictionary(value) && value.ready ? parseVoiceStoneDictionary(value) : emptyStoneDictionary;
 }

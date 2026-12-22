@@ -2,21 +2,21 @@ import type { DyingVoiceState } from '../../common/DyingVoiceState';
 import { createRecordingCapture } from './recordingCapture';
 
 export function dyingVoiceDistanceGain(
- entry: DyingVoiceState | undefined,
- listener: { isDead: boolean; disconnected: boolean; x: number; y: number },
- duringTasks: boolean
+	entry: DyingVoiceState | undefined,
+	listener: { isDead: boolean; disconnected: boolean; x: number; y: number },
+	duringTasks: boolean
 ): number {
- if (!entry || !duringTasks || listener.disconnected || !Number.isFinite(entry.range) || entry.range <= 0) return 0;
- const distance = Math.hypot(listener.x - entry.x, listener.y - entry.y);
- return Number.isFinite(distance) ? Math.max(0, 1 - distance / entry.range) : 0;
+	if (!entry || !duringTasks || listener.disconnected || !Number.isFinite(entry.range) || entry.range <= 0) return 0;
+	const distance = Math.hypot(listener.x - entry.x, listener.y - entry.y);
+	return Number.isFinite(distance) ? Math.max(0, 1 - distance / entry.range) : 0;
 }
 
 export function inDyingVoiceRange(
- entry: DyingVoiceState | undefined,
- listener: { isDead: boolean; disconnected: boolean; x: number; y: number },
- duringTasks: boolean
+	entry: DyingVoiceState | undefined,
+	listener: { isDead: boolean; disconnected: boolean; x: number; y: number },
+	duringTasks: boolean
 ): boolean {
- return dyingVoiceDistanceGain(entry, listener, duringTasks) > 0;
+	return dyingVoiceDistanceGain(entry, listener, duringTasks) > 0;
 }
 
 // Buffer the source before proximity attenuation. Playback alone bypasses the
@@ -25,7 +25,8 @@ export function createDyingVoiceRecording(context: AudioContext, source: AudioNo
 	const output = context.createGain();
 	output.gain.value = 0;
 	output.connect(destination);
-	let playbackVolume = 0, distanceGain = 1;
+	let playbackVolume = 0,
+		distanceGain = 1;
 	let entry: DyingVoiceState | undefined;
 	let chunks: Float32Array[] = [],
 		samples = 0,

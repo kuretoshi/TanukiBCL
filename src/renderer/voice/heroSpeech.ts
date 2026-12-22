@@ -11,7 +11,11 @@ import { GameState, type AmongUsState } from '../../common/AmongUsState';
 import { hasTanukiAddon } from '../../common/tanukiAddon';
 import { ipcRenderer } from '../lib/electron-bridge';
 import { recognisedStoneWord } from '../../common/VoiceStoneSpeech';
-import { roomStoneDictionary, registeredStoneTokens, type VoiceStoneDictionary } from '../../common/VoiceStoneDictionary';
+import {
+	roomStoneDictionary,
+	registeredStoneTokens,
+	type VoiceStoneDictionary,
+} from '../../common/VoiceStoneDictionary';
 import { voiceStoneRecognition } from './voiceStoneRecognition';
 
 type Message = { result?: { text?: string; partial?: string; result?: unknown } };

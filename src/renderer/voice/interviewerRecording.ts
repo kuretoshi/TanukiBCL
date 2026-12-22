@@ -145,8 +145,7 @@ export function createInterviewerRecording(context: AudioContext, destination: A
 				slot.available = false;
 				// Pause immediately on an IPC gap; retain existing PCM briefly so
 				// reconnecting does not replace a valid clip with an empty one.
-				if (!active || !Number.isFinite(now) || now < slot.lastSeen || now - slot.lastSeen > 2000)
-					slots.delete(id);
+				if (!active || !Number.isFinite(now) || now < slot.lastSeen || now - slot.lastSeen > 2000) slots.delete(id);
 			}
 			for (const entry of valid) updateEntry(entry, meeting, now);
 			for (const input of inputs.values()) syncCapture(input);

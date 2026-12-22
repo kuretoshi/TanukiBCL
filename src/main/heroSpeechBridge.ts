@@ -1,4 +1,8 @@
-import { validRoomStoneDictionary, roomStoneDictionary, type VoiceStoneRoomDictionary } from '../common/VoiceStoneDictionary';
+import {
+	validRoomStoneDictionary,
+	roomStoneDictionary,
+	type VoiceStoneRoomDictionary,
+} from '../common/VoiceStoneDictionary';
 import { nosAddonLink } from './nosAddonLink';
 import { localSpeechStatus, localStoneWorker } from './localStoneSpeech';
 import { validStoneWav } from './voiceStoneAudio';
@@ -209,7 +213,13 @@ export function registerHeroSpeechBridge(
 			}
 		}
 		return d
-			? { pid: d.pid, session: d.token, players: d.players, stoneDictionary: d.stoneDictionary, localNeuralConfigured: localSpeechStatus().enabled }
+			? {
+					pid: d.pid,
+					session: d.token,
+					players: d.players,
+					stoneDictionary: d.stoneDictionary,
+					localNeuralConfigured: localSpeechStatus().enabled,
+				}
 			: null;
 	});
 	ipc.on('NOS_HERO_SPEECH_STOP', (event) => {
@@ -343,7 +353,12 @@ export function registerHeroSpeechBridge(
 			localPending.set(id, controller);
 			const timer = setTimeout(() => controller.abort(), Math.min(18000, job.expires - Date.now()));
 			try {
-				const result = await localStoneWorker.transcribeStone(bytes, job.maxCharacters!, controller.signal, roomStoneDictionary(d.stoneDictionary));
+				const result = await localStoneWorker.transcribeStone(
+					bytes,
+					job.maxCharacters!,
+					controller.signal,
+					roomStoneDictionary(d.stoneDictionary)
+				);
 				const live = descriptor();
 				if (
 					!result ||
