@@ -23,56 +23,10 @@ pub fn valid_stone_word(word: &str, maximum: usize) -> bool {
             .is_match(word)
 }
 fn recognised_stone_word(tokens: &Value, final_result: bool, maximum: usize) -> Option<String> {
-    if !final_result {
-        return None;
-    }
-    let tokens = tokens.as_array().filter(|ts| ts.len() <= 64)?;
-    const FUNCTION: &[&str] = &[
-        "えー",
-        "ええ",
-        "えっと",
-        "あの",
-        "その",
-        "この",
-        "それ",
-        "これ",
-        "はい",
-        "うん",
-        "は",
-        "が",
-        "の",
-        "を",
-        "に",
-        "へ",
-        "と",
-        "で",
-        "も",
-        "ね",
-        "よ",
-        "です",
-        "ます",
-        "だ",
-    ];
-    for token in tokens {
-        let Some(word) = token["word"]
-            .as_str()
-            .filter(|w| w.encode_utf16().count() <= 64)
-        else {
-            continue;
-        };
-        if token
-            .get("conf")
-            .is_some_and(|c| !c.as_f64().is_some_and(|v| v.is_finite() && v >= 0.55))
-        {
-            continue;
-        }
-        let word: String = word.nfkc().collect();
-        if valid_stone_word(&word, maximum) && !FUNCTION.contains(&word.as_str()) {
-            return Some(word);
-        }
-    }
-    None
+    let text = crate::native::stone_dictionary::matching::confident_transcript(tokens, final_result)?;
+    crate::native::stone_dictionary::matching::text_prefix(&text, maximum)
 }
+
 fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -635,14 +589,8 @@ fn run(
                     }
                     let word = if j["kind"] == "stone" {
                         let maximum=j["maxCharacters"].as_u64().unwrap_or(0) as usize;
-                        let selected=if final_result {
-                            c.dictionary.select_tokens(&value["result"],true,maximum)
-                        }else{crate::native::stone_dictionary::Selection::NotFound};
-                        match selected {
-                            crate::native::stone_dictionary::Selection::Accepted(word)=>Some(word),
-                            crate::native::stone_dictionary::Selection::NotFound=>recognised_stone_word(&value["result"],final_result,maximum),
-                            _=>None,
-                        }
+                        crate::native::stone_dictionary::matching::confident_transcript(&value["result"],final_result)
+                            .and_then(|text|c.dictionary.stone_text(&text,maximum))
                     } else {
                         None
                     };
@@ -1019,10 +967,10 @@ mod tests {
             json!([{"word":"はい","conf":0.99},{"word":"猫","conf":0.5},{"word":"ﾊﾞﾅﾅ","conf":0.8}]);
         assert_eq!(
             recognised_stone_word(&tokens, true, 3),
-            Some("バナナ".into())
+            Some("はい".into())
         );
         assert!(recognised_stone_word(&tokens, false, 3).is_none());
-        assert!(recognised_stone_word(&json!([{"word":"猫 犬"}]), true, 12).is_none());
+        assert_eq!(recognised_stone_word(&json!([{"word":"猫 犬"}]), true, 12).as_deref(),Some("猫犬"));
         assert!(recognised_stone_word(&json!([{"word":"猫","conf":"0.9"}]), true, 12).is_none());
         assert!(recognised_stone_word(&json!(vec![json!({"word":"猫"}); 65]), true, 12).is_none());
     }

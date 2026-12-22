@@ -19,7 +19,7 @@ try {
  const common=await load('src/common/HeroSpeech.ts','policy');
  const stoneSpeech=await load('src/common/VoiceStoneSpeech.ts','stone-policy');
  const stoneTokens=[{word:'えっと',conf:.9},{word:'猫',conf:.95},{word:'です',conf:1}];
- assert.equal(stoneSpeech.recognisedStoneWord(stoneTokens,true,8),'猫','only one word, never the sentence');
+ assert.equal(stoneSpeech.recognisedStoneWord(stoneTokens,true,8),'えっと猫です','the sentence prefix crosses token boundaries');
  assert.equal(stoneSpeech.recognisedStoneWord(stoneTokens,false,8),undefined,'partial recognition cannot petrify');
  assert.equal(stoneSpeech.recognisedStoneWord(undefined,true,8),undefined,'no fallback to full transcript');
  assert.equal(stoneSpeech.recognisedStoneWord([{word:'猫',conf:.1},{word:'犬',conf:'bad'}],true,8),undefined);
@@ -33,6 +33,24 @@ try {
  assert(!common.heardForbiddenWord('インポスター',['インポスター'],false),'partial text cannot kill');
  assert(!common.heardForbiddenWord('クルーメイト',['インポスター'],true));
  assert(common.heardForbiddenWord('ＴＡＳＫ',['task'],true));
+ for (const text of ['エヌジーワード', 'えぬじいわーど', 'これはエヌ・ジー ワードです', 'Ｎ Ｇワード'])
+  assert(common.heardForbiddenWord(text,['NGワード'],true),'NG initialism matches its spoken Japanese reading');
+ assert(common.heardForbiddenWord('これはNGワードです',['えぬじーわーど'],true),'initialism reading matches in both directions');
+ for (const text of ['エヌワード','エムジーワード','songワード'])
+  assert(!common.heardForbiddenWord(text,['NGワード'],true),'different letters and English word suffixes never match NG');
+ assert(!common.heardForbiddenWord('エヌジーワード',['NGワード'],false),'partial initialism result cannot kill');
+ assert(common.heardForbiddenWord('ジールと申します',['ジイル'],true),'observed shared-model long vowel spelling still matches the spoken NG name');
+ assert(common.heardForbiddenWord('ジイルと申します',['ジール'],true),'explicit vowel and prolonged mark match in either direction');
+ assert(common.heardForbiddenWord('じーると申します',['ｼﾞｲﾙ'],true),'kana and width normalization preserve long vowels');
+ for(const other of ['ジルと申します','ジエルと申します','ジュールと申します'])
+  assert(!common.heardForbiddenWord(other,['ジイル'],true),'different pronunciation cannot cause an NG death');
+ assert(!common.heardForbiddenWord('ジールと申します',['ジイル'],false),'a partial long vowel result cannot kill');
+ assert(common.heardForbiddenWord('これは醤油です',['醤油'],true));
+ assert(common.heardForbiddenWord('これはしょうゆです',['醤油','しょうゆ'],true),'explicit reading supports kanji/kana ASR spelling');
+ assert(common.heardForbiddenWord('これはしょーゆです',['醤油','しょうゆ'],true),'soy sauce reading accepts a kana prolonged sound mark');
+ assert(common.heardForbiddenWord('しょうゆの場合です',['しょーゆ'],true),'o-u and prolonged o match in either direction');
+ assert(!common.heardForbiddenWord('これはしおです',['醤油','しょうゆ'],true),'a different condiment cannot cause an NG death');
+ assert(!common.heardTransformation('ジール',['ジイル'],true),'long vowel correction is restricted to NG matching');
  assert(common.heardTransformation('蒸着',['蒸着','じょうちゃく'],true));
  assert(common.heardTransformation('ジョウ チャク',['蒸着','じょうちゃく'],false));
  for (const words of [['蒸着','じょうちゃく'],['蒸着'],['蒸着','ジョウチャク']]) {
@@ -66,7 +84,14 @@ try {
  assert(!validHeroSpeechDescriptor({...envelope,players:[{...stoneJob,maxCharacters:13}]},99,10000));
  const sent=[], recognizers=[];
  let snapshot;
- globalThis.speechTestIpc={invoke:async()=>snapshot, send:(...args)=>sent.push(args)};
+ const ngSent=new Set();
+ globalThis.speechTestIpc={invoke:async(channel,session,player,request,text)=>{
+  if(channel!=='NOS_NG_SPEECH_WORD') return snapshot;
+  const job=snapshot?.players.find(p=>p.kind==='ng'&&p.playerId===player&&p.request===request);
+  const key=JSON.stringify([session,player,request]);
+  if(!job||ngSent.has(key)||!common.heardForbiddenWord(text,job.words,true)) return false;
+  ngSent.add(key); sent.push(['NOS_HERO_SPEECH_WORD',session,player,request,'ng']); return true;
+ }, send:(...args)=>sent.push(args)};
  globalThis.setInterval=()=>0; globalThis.clearInterval=()=>{};
  let now=10000; Date.now=()=>now;
  const fakeModel={terminate(){},KaldiRecognizer:class {
@@ -104,6 +129,20 @@ try {
  assert.equal(heroReports(),beforeCustom,'old keyword and another hero keyword cannot activate custom jobs');
  customLocal.events.result({result:{text:'じょうちゃく'}}); customWeb.events.result({result:{text:'闇落ち'}});
  assert.equal(heroReports(),beforeCustom+2,'local PC and host-recognised Web jobs use their own configured word');
+ for (const [i, sentence] of ['タスクを終わらせます','今からタスクを終わらせます','最後に残ったのはタスク','今から、タ ス クを終わらせます！','いまからたすくをおわらせます'].entries()) {
+  const request=100+i;
+  snapshot={...snapshot,players:[{...job(1,'ng',request),words:['タスク','たすく']}]};
+  await speech.poll();
+  const recognizer=speech.captures.get(1).recognizer;
+  const reports=()=>sent.filter(a=>a[0]==='NOS_HERO_SPEECH_WORD' && a[3]===request && a[4]==='ng');
+  recognizer.events.partialresult({result:{partial:sentence}});
+  assert.equal(reports().length,0,'an unfinished sentence cannot cause an NG death');
+  recognizer.events.result({result:{text:'今から投票します'}});
+  assert.equal(reports().length,0,'a sentence without the assigned word cannot cause an NG death');
+  recognizer.events.result({result:{text:sentence}});
+  recognizer.events.result({result:{text:sentence}});
+  assert.equal(reports().length,1,'NG anywhere in a complete sentence sends exactly one death report');
+ }
  snapshot={...snapshot,players:[stoneJob,{...stoneJob,playerId:3},{...stoneJob,playerId:2}]};
  await speech.poll();
  assert.deepEqual([...speech.captures.keys()].sort(),[1,3],'stone recognition keeps distributed routing');
@@ -115,7 +154,7 @@ try {
  assert.equal(stoneReports().length,0,'partial and full-transcript-only results ignored');
  stoneLocal.events.result({result:{text:'えっと 猫 です',result:stoneTokens}});
  stoneLocal.events.result({result:{text:'犬',result:[{word:'犬',conf:1}]}});
- assert.equal(stoneReports().length,1,'one stone per request'); assert.equal(stoneReports()[0][5],'猫');
+ assert.equal(stoneReports().length,1,'one stone per request'); assert.equal(stoneReports()[0][5],'えっと猫です');
  snapshot={...snapshot,players:[{...job(3,'hero',9),words:['闇落ち','やみおち']}]};
  speech.setContext({...state,isHost:false}); await speech.poll();
  assert.equal(speech.captures.size,0,'nonhost cannot keep remote captures');

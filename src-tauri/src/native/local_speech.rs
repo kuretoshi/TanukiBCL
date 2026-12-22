@@ -117,15 +117,7 @@ impl Worker {
         if text {
             return Ok(result["text"].as_str().filter(|t| t.encode_utf16().count() <= 4096).map(str::to_owned));
         }
-        match dictionary.select(result["text"].as_str().unwrap_or(""),maximum){
-            super::stone_dictionary::Selection::Accepted(word)=>return Ok(Some(word)),
-            super::stone_dictionary::Selection::OverLimit|super::stone_dictionary::Selection::Uncertain=>return Ok(None),
-            super::stone_dictionary::Selection::NotFound=>{},
-        }
-        Ok(result["word"]
-            .as_str()
-            .filter(|w| crate::voice::speech::valid_stone_word(w, maximum))
-            .map(str::to_owned))
+        Ok(dictionary.stone_text(result["text"].as_str().unwrap_or(""),maximum))
     }
 }
 #[derive(Default)]

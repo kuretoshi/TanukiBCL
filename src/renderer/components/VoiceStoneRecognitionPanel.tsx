@@ -69,7 +69,7 @@ const VoiceStoneRecognitionPanel: React.FC = function () {
 					<Box component="dd">{snapshot.engine === 'sensevoice' ? '共有モデル（SenseVoice）' : '軽量認識（Vosk）'}</Box>
 					<Box component="dt">認識した全文</Box>
 					<Box component="dd">{snapshot.text.trim() ? snapshot.text : '未認識'}</Box>
-					<Box component="dt">石に採用した単語</Box>
+					<Box component="dt">配置する文字</Box>
 					<Box component="dd" sx={{ fontWeight: 700 }}>
 						{snapshot.word?.trim() ? snapshot.word : '採用なし'}
 					</Box>

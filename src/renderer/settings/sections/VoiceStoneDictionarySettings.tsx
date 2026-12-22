@@ -80,7 +80,7 @@ export default function VoiceStoneDictionarySettings(): React.ReactElement {
 		<SettingsSection title="音声認識の登録辞書">
 			<Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
 				<Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.7 }}>
-					登録した単語名と読み方を、変身・NGワード・音声認証・ボイスストーンの判定に共通で使用します。ボイスストーンは部屋の文字数上限を超える語を採用しません。
+					登録した単語名と読み方を、変身・NGワード・音声認証・ボイスストーンの判定に共通で使用します。ボイスストーンは文章を補正した後、先頭から部屋の設定文字数分を採用します。
 				</Typography>
 				<Typography variant="body2">
 					{shared
