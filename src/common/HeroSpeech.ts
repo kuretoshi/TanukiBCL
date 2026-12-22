@@ -1,3 +1,4 @@
+import type { VoiceStoneRoomDictionary } from './VoiceStoneDictionary';
 export interface HeroSpeechPlayer {
 	playerId: number;
 	kind: 'hero' | 'ng' | 'stone';
@@ -50,6 +51,7 @@ function normaliseForbiddenSpeech(text: string): string {
 	return result;
 }
 export interface HeroSpeechState {
+	stoneDictionary?: VoiceStoneRoomDictionary;
 	localNeuralConfigured?: boolean;
 	pid: number;
 	session: string;

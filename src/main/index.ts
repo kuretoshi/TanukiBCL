@@ -739,7 +739,8 @@ if (!gotTheLock) {
 			nosAddonLink.close();
 		});
 		registerLocalSpeechIpc(
-			(id) => global.mainWindow?.webContents.id === id || global.settingsWindow?.webContents.id === id
+			(id) => global.mainWindow?.webContents.id === id || global.settingsWindow?.webContents.id === id,
+			() => ({ pid: gameReader?.pid ?? 0, state: gameReader?.amongUs ? gameReader.lastState : undefined })
 		);
 		initSettingsIpc();
 		global.mainWindow = createMainWindow();

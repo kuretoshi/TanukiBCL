@@ -1,3 +1,4 @@
+import { validRoomStoneDictionary, type VoiceStoneRoomDictionary } from './VoiceStoneDictionary';
 import { validParrot, type ParrotState } from './ParrotState';
 import { validBitCharacter, type BitCharacterState } from './BitCharacterState';
 import { validWallEar, type WallEarState } from './WallEarState';
@@ -36,6 +37,7 @@ export interface AddonProfile {
 	localPlayer: number;
 	host: boolean;
 	channels: AddonChannels;
+	stoneDictionary?: VoiceStoneRoomDictionary;
 }
 export function addonLinkPort(value: unknown): number | undefined {
 	if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 0x7fffffff) return;
@@ -154,6 +156,7 @@ export function validAddonProfile(
 		['lobby', 'tasks', 'meeting'].includes(p.phase) &&
 		id(p.localPlayer) &&
 		typeof p.host === 'boolean' &&
-		validAddonChannels(p.channels, now)
+		validAddonChannels(p.channels, now) &&
+		(p.stoneDictionary === undefined || validRoomStoneDictionary(p.stoneDictionary))
 	);
 }
