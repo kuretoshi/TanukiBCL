@@ -1,7 +1,11 @@
 import { mkdir, open, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { maximumDictionaryBytes, parseVoiceStoneDictionary, type VoiceStoneDictionary } from '../common/VoiceStoneDictionary';
+import {
+	maximumDictionaryBytes,
+	parseVoiceStoneDictionary,
+	type VoiceStoneDictionary,
+} from '../common/VoiceStoneDictionary';
 
 export class VoiceStoneDictionaryStore {
 	constructor(private directory: string) {}
@@ -20,7 +24,9 @@ export class VoiceStoneDictionaryStore {
 					if (!read.bytesRead) break;
 					length += read.bytesRead;
 				}
-			} finally { await file.close(); }
+			} finally {
+				await file.close();
+			}
 			if (length > maximumDictionaryBytes) throw new Error('登録辞書の容量を超えています。');
 			const bytes = buffer.subarray(0, length);
 			return parseVoiceStoneDictionary(JSON.parse(bytes.toString('utf8')));
@@ -44,4 +50,6 @@ export class VoiceStoneDictionaryStore {
 	}
 }
 
-export const voiceStoneDictionary = new VoiceStoneDictionaryStore(process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'TanukiBCL') : '');
+export const voiceStoneDictionary = new VoiceStoneDictionaryStore(
+	process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'TanukiBCL') : ''
+);
