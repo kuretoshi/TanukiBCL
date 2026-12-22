@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+async function load(path){const bundle=await build({entryPoints:[path],bundle:true,write:false,format:'esm',platform:'node'});return import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`);}
+const {parseVoiceStoneDictionary:parse,applySpeechDictionary:apply,registeredStoneWord:stone}=await load('src/common/VoiceStoneDictionary.ts');
+const {heardTransformation:hero}=await load('src/common/HeroSpeech.ts');
+const {matchForbiddenSpeech:ng}=await load('src/main/japaneseReading.ts');
+const dictionary=parse({schema:1,entries:[{word:'醤油',readings:['しょうゆ','しょーゆ']},{word:'もちの神',readings:['もちのかみ']},{word:'変身',readings:['へんちん']},{word:'蒸着',readings:['ちゃくそう']},{word:'承認',readings:['しょうにんです']} ]});
+assert.equal(apply('いまからショーユともちのかみ',dictionary),'いまから醤油ともちの神');
+assert.equal(apply('しょうゆと醤油',dictionary,true),'しょうゆとしょうゆ');
+assert.equal(await ng('いまからしょーゆです',['醤油'],dictionary),true);
+assert.equal(await ng('いまから醤油です',['しょうゆ'],dictionary),true);
+assert.equal(await ng('しおです',['醤油'],dictionary),false);
+assert.equal(hero('へんちん',[],true,dictionary),true);
+assert.equal(hero('ちゃくそう',['蒸着'],true,dictionary),true);
+assert.equal(hero('ショウニンデス',['承認'],true,dictionary),true,'Voice authentication uses same matcher');
+assert.equal(hero('へんちん',['蒸着'],true,dictionary),false);
+assert.deepEqual(stone('モチノカミ',4,dictionary),{matched:true,word:'もちの神'});
+assert.deepEqual(stone('モチノカミ',3,dictionary),{matched:true,word:undefined});
+const chain=parse({schema:1,entries:[{word:'a',readings:['b']},{word:'b',readings:['c']}]});
+assert.equal(apply('c',chain),'b','Never cascade replacements');
+assert.equal(apply('x'.repeat(4097),dictionary),'');
+assert.equal(hero('へんちん'.repeat(2000),['変身'],true,dictionary),false);
+console.log('PASS shared dictionary: NG, hero, authentication, stone, kana readings, multiple terms, limits and non-cascading replacements.');

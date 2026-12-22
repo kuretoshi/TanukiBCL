@@ -1,3 +1,4 @@
+import { applySpeechDictionary, emptyStoneDictionary, type VoiceStoneDictionary } from '../common/VoiceStoneDictionary';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { normaliseSpeech, heardForbiddenWord } from '../common/HeroSpeech';
@@ -5,9 +6,13 @@ import { normaliseSpeech, heardForbiddenWord } from '../common/HeroSpeech';
 let pending = 0;
 const waiting: Array<() => void> = [];
 /** Offline readings only. Recognized sentences are never cached, logged or written to disk. */
-export async function matchForbiddenSpeech(text: unknown, words: readonly string[]): Promise<boolean> {
+export async function matchForbiddenSpeech(
+	text: unknown,
+	words: readonly string[],
+	dictionary: VoiceStoneDictionary = emptyStoneDictionary
+): Promise<boolean> {
 	if (typeof text !== 'string' || text.length > 4096 || words.length < 1 || words.length > 3) return false;
-	const texts = [text, ...words].map(normaliseSpeech);
+	const texts = [text, ...words].map((value) => normaliseSpeech(applySpeechDictionary(value, dictionary, true)));
 	if (!texts.some((t) => /[\p{Script=Han}々〆]/u.test(t))) return heardForbiddenWord(texts[0], texts.slice(1), true);
 	if (process.platform !== 'win32') return false;
 	if (pending < 4) pending++;

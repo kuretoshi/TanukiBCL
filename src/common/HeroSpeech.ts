@@ -1,4 +1,9 @@
-import type { VoiceStoneRoomDictionary } from './VoiceStoneDictionary';
+import {
+	applySpeechDictionary,
+	emptyStoneDictionary,
+	type VoiceStoneDictionary,
+	type VoiceStoneRoomDictionary,
+} from './VoiceStoneDictionary';
 export interface HeroSpeechPlayer {
 	playerId: number;
 	kind: 'hero' | 'ng' | 'stone';
@@ -67,7 +72,15 @@ export function heardHenshin(text: unknown, final = true): boolean {
 		(final && ['返信', '変信', '返身'].includes(normalized))
 	);
 }
-export function heardTransformation(text: unknown, words: readonly string[], final = true): boolean {
+export function heardTransformation(
+	text: unknown,
+	words: readonly string[],
+	final = true,
+	dictionary: VoiceStoneDictionary = emptyStoneDictionary
+): boolean {
+	if (typeof text !== 'string' || text.length > 4096) return false;
+	text = applySpeechDictionary(text, dictionary);
+	words = words.map((word) => applySpeechDictionary(word, dictionary));
 	if (words.length === 0) return heardHenshin(text, final);
 	if (typeof text !== 'string' || text.length > 4096) return false;
 	if (words[0] === '変身' && heardHenshin(text, final)) return true;

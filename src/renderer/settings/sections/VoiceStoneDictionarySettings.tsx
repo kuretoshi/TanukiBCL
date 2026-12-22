@@ -77,10 +77,10 @@ export default function VoiceStoneDictionarySettings(): React.ReactElement {
 		void save(next);
 	};
 	return (
-		<SettingsSection title="ボイスストーンの登録辞書">
+		<SettingsSection title="音声認識の登録辞書">
 			<Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
 				<Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.7 }}>
-					認識した文章に登録語が含まれていると、一つの語として優先して石にします。例：「もちの神」。部屋の文字数上限を超えた語は採用しません。
+					登録した単語名と読み方を、変身・NGワード・音声認証・ボイスストーンの判定に共通で使用します。ボイスストーンは部屋の文字数上限を超える語を採用しません。
 				</Typography>
 				<Typography variant="body2">
 					{shared
@@ -98,7 +98,7 @@ export default function VoiceStoneDictionarySettings(): React.ReactElement {
 					sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}
 				>
 					<TextField
-						label="石にする単語"
+						label="単語名"
 						value={word}
 						onChange={(e) => setWord(e.target.value)}
 						disabled={busy || !dictionary || !editable}
@@ -107,7 +107,7 @@ export default function VoiceStoneDictionarySettings(): React.ReactElement {
 						fullWidth
 					/>
 					<TextField
-						label="別の表記・読み方（任意）"
+						label="読み方"
 						value={readings}
 						onChange={(e) => setReadings(e.target.value)}
 						disabled={busy || !dictionary || !editable}
@@ -115,7 +115,7 @@ export default function VoiceStoneDictionarySettings(): React.ReactElement {
 						minRows={1}
 						maxRows={3}
 						fullWidth
-						helperText="例：もちのかみ。複数あるときは改行で区切ります（3件まで）。"
+						helperText="例：しょうゆ。別の読み方があるときは改行で区切ります（任意・3件まで）。"
 					/>
 					<Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
 						<Button type="submit" variant="contained" disabled={busy || !dictionary || !editable || !word.trim()}>

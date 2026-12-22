@@ -58,11 +58,11 @@ export function registeredStoneWord(
 	dictionary: VoiceStoneDictionary
 ): RegisteredStoneWord {
 	if (typeof text !== 'string' || text.length > 4096) return { matched: false };
-	const transcript = matchingText(text);
+	const transcript = speechDictionaryKey(text);
 	let best: { position: number; length: number; word: string } | undefined;
 	for (const entry of dictionary.entries) {
 		for (const spelling of [entry.word, ...entry.readings]) {
-			const needle = matchingText(spelling);
+			const needle = speechDictionaryKey(spelling);
 			const position = transcript.indexOf(needle);
 			if (position < 0) continue;
 			const length = Array.from(needle).length;
@@ -138,4 +138,36 @@ export function validRoomStoneDictionary(value: unknown): value is VoiceStoneRoo
 }
 export function roomStoneDictionary(value: unknown): VoiceStoneDictionary {
 	return validRoomStoneDictionary(value) && value.ready ? parseVoiceStoneDictionary(value) : emptyStoneDictionary;
+}
+
+// The legacy schema/file name remains readable by existing room clients.
+const speechDictionaryKey = (text: string): string =>
+	matchingText(text).replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+
+/** Resolve explicit dictionary spellings once, left to right; never cascade replacements. */
+export function applySpeechDictionary(text: string, dictionary: VoiceStoneDictionary, reading = false): string {
+	if (text.length > 4096) return '';
+	const input = speechDictionaryKey(text);
+	const choices = dictionary.entries
+		.flatMap((entry) =>
+			[entry.word, ...entry.readings].map((word) => ({
+				from: speechDictionaryKey(word),
+				to: speechDictionaryKey(reading ? (entry.readings[0] ?? entry.word) : entry.word),
+			}))
+		)
+		.sort((a, b) => b.from.length - a.from.length);
+	const starts = new Map<string, typeof choices>();
+	for (const choice of choices) {
+		if (!choice.from) continue;
+		const first = choice.from[0];
+		starts.set(first, [...(starts.get(first) ?? []), choice]);
+	}
+	let output = '';
+	for (let offset = 0; offset < input.length;) {
+		const match = starts.get(input[offset])?.find((choice) => input.startsWith(choice.from, offset));
+		output += match ? match.to : input[offset];
+		offset += match ? match.from.length : 1;
+		if (output.length > 4096) return '';
+	}
+	return output;
 }

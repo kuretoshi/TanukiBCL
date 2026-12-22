@@ -1,3 +1,4 @@
+import { createSpeechDictionaryWindow } from './speechDictionaryWindow';
 import { registerLocalSpeechIpc } from './localSpeechSettings';
 import electronUpdater from 'electron-updater';
 import { verifyDebugPassword } from './debugAuth';
@@ -88,6 +89,7 @@ declare global {
 	var overlay: BrowserWindow | null;
 	var lobbyBrowser: BrowserWindow | null;
 	var settingsWindow: BrowserWindow | null;
+	var speechDictionaryWindow: BrowserWindow | null;
 	var debugWindow: BrowserWindow | null;
 	var playerHistoryWindow: BrowserWindow | null;
 }
@@ -116,6 +118,7 @@ protocol.registerSchemesAsPrivileged([
 global.mainWindow = null;
 global.overlay = null;
 global.settingsWindow = null;
+global.speechDictionaryWindow = null;
 global.lobbyBrowser = null;
 global.debugWindow = null;
 global.playerHistoryWindow = null;
@@ -141,6 +144,7 @@ function closeAppWindows() {
 	}
 
 	const windows = [
+		global.speechDictionaryWindow,
 		global.playerHistoryWindow,
 		global.debugWindow,
 		global.settingsWindow,
@@ -148,6 +152,7 @@ function closeAppWindows() {
 		global.overlay,
 		global.mainWindow,
 	];
+	global.speechDictionaryWindow = null;
 	global.playerHistoryWindow = null;
 	global.debugWindow = null;
 	global.settingsWindow = null;
@@ -739,7 +744,10 @@ if (!gotTheLock) {
 			nosAddonLink.close();
 		});
 		registerLocalSpeechIpc(
-			(id) => global.mainWindow?.webContents.id === id || global.settingsWindow?.webContents.id === id,
+			(id) =>
+				global.mainWindow?.webContents.id === id ||
+				global.settingsWindow?.webContents.id === id ||
+				global.speechDictionaryWindow?.webContents.id === id,
 			() => ({ pid: gameReader?.pid ?? 0, state: gameReader?.amongUs ? gameReader.lastState : undefined })
 		);
 		initSettingsIpc();
@@ -866,6 +874,22 @@ if (!gotTheLock) {
 			global.debugWindow.focus();
 		}
 		return 'authorized';
+	});
+	ipcMain.handle('OPEN_SPEECH_DICTIONARY', (event) => {
+		if (![global.mainWindow, global.settingsWindow].some((window) => window?.webContents === event.sender))
+			return false;
+		if (!global.speechDictionaryWindow || global.speechDictionaryWindow.isDestroyed()) {
+			global.speechDictionaryWindow = createSpeechDictionaryWindow(preload(), loadView, () => {
+				global.speechDictionaryWindow = null;
+				notifySettingsWindowPresence();
+			});
+			notifySettingsWindowPresence();
+		} else {
+			if (global.speechDictionaryWindow.isMinimized()) global.speechDictionaryWindow.restore();
+			global.speechDictionaryWindow.show();
+			global.speechDictionaryWindow.focus();
+		}
+		return true;
 	});
 	ipcMain.on(IpcHandlerMessages.OPEN_SETTINGS, () => {
 		if (!global.settingsWindow) {
