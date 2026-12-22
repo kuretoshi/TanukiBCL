@@ -1,5 +1,5 @@
 //! Updates only the separate Tauri product. Electron installers are never
-//! candidates. Downloads stream to disk and are verified again before launch.
+//! candidates. Downloads stream to disk; only a verified file-update ZIP is applied.
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -15,7 +15,7 @@ use std::{
 };
 use tauri::{AppHandle, Emitter};
 const REPOSITORY: &str = "kuretoshi/TanukiBCL";
-const LIMIT: u64 = 1024 * 1024 * 1024;
+const LIMIT: u64 = 512 * 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Candidate {
     version: String,
@@ -39,7 +39,13 @@ pub struct Updater {
 impl Default for Updater {
     fn default() -> Self {
         Self {
-            state: Mutex::new(json!({"state":"idle","message":"更新を確認できます"})),
+            state: Mutex::new(
+                if let Some(message) = crate::app_update::rollback_message() {
+                    json!({"state":"error","error":message,"message":message})
+                } else {
+                    json!({"state":"idle","message":"更新を確認できます"})
+                },
+            ),
             candidate: Mutex::new(None),
             checked: Mutex::new(None),
             busy: AtomicBool::new(false),
@@ -58,6 +64,10 @@ impl Updater {
         }
     }
     pub fn request(&self, action: &str, data: &Path, app: &AppHandle) -> Result<Value, String> {
+        if action == "updater:ready" {
+            crate::app_update::acknowledge()?;
+            return Ok(Value::Null);
+        }
         if action == "updater:get-state" {
             return Ok(self.state.lock().unwrap().clone());
         }
@@ -156,6 +166,7 @@ impl Updater {
             hash.to_ascii_lowercase()
         };
         let directory = data.join("updates");
+        self.publish(app,json!({"state":"downloading","percent":0,"message":"更新をダウンロードしています","info":{"version":candidate.version}}));
         fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
         let destination = directory.join(&candidate.filename);
         if destination.is_file() && file_hash(&destination, candidate.size)? == expected {
@@ -189,7 +200,7 @@ impl Updater {
         let hash = stream(response, &mut file, candidate.size, |received| {
             if last.elapsed() >= Duration::from_millis(200) {
                 last = Instant::now();
-                self.publish(app,json!({"state":"downloading","message":"更新をダウンロードしています","percent":(received as f64/candidate.size as f64*100.0).clamp(0.0,100.0),"info":{"version":candidate.version}}));
+                self.publish(app,json!({"state":"downloading","message":"更新をダウンロードしています","percent":(received as f64/candidate.size as f64*70.0).clamp(0.0,100.0),"info":{"version":candidate.version}}));
             }
         })?;
         file.sync_all().map_err(|e| e.to_string())?;
@@ -197,7 +208,7 @@ impl Updater {
         if hash != expected {
             return Err("更新ファイルのSHA-256が一致しません".into());
         }
-        validate_executable(&temporary)?;
+        self.publish(app,json!({"state":"verifying","percent":70,"message":"更新データを検証しています","info":{"version":candidate.version}}));
         // An unknown existing file is preserved, rather than overwritten.
         if destination.exists() {
             return Err("更新先に別のファイルがあります。更新キャッシュを確認してください".into());
@@ -213,11 +224,11 @@ impl Updater {
         hash: &str,
         app: &AppHandle,
     ) -> Result<(), String> {
-        let manifest = directory.join("pending.json");
+        let manifest = directory.join("pending-files.json");
         if let Ok(bytes) = manifest_bytes(&manifest) {
             if let Ok(previous) = serde_json::from_slice::<Staged>(&bytes) {
                 if previous.candidate.filename != candidate.filename
-                    && installer_version(&previous.candidate.filename).is_some()
+                    && update_version(&previous.candidate.filename).is_some()
                 {
                     let previous_file = directory.join(&previous.candidate.filename);
                     if file_hash(&previous_file, previous.candidate.size)
@@ -241,16 +252,16 @@ impl Updater {
         )
         .map_err(|e| e.to_string())?;
         fs::rename(&temporary, &manifest).map_err(|e| e.to_string())?;
-        self.publish(app,json!({"state":"downloaded","message":"ダウンロードを確認しました。インストーラーを起動できます","percent":100,"info":{"version":candidate.version}}));
+        self.publish(app,json!({"state":"downloaded","message":"ダウンロードを確認しました。ファイルを更新して再起動します","percent":70,"info":{"version":candidate.version}}));
         Ok(())
     }
     fn install(&self, data: &Path, app: &AppHandle) -> Result<(), String> {
         let directory = data.join("updates");
-        let bytes = manifest_bytes(&directory.join("pending.json"))
+        let bytes = manifest_bytes(&directory.join("pending-files.json"))
             .map_err(|_| "先に更新をダウンロードしてください")?;
         let staged: Staged = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-        let version = installer_version(&staged.candidate.filename)
-            .ok_or("Invalid Tauri installer filename")?;
+        let version = update_version(&staged.candidate.filename)
+            .ok_or("Invalid Tauri update package filename")?;
         if version.to_string() != staged.candidate.version
             || version
                 <= semver::Version::parse(env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())?
@@ -262,10 +273,24 @@ impl Updater {
         if file_hash(&path, staged.candidate.size)? != staged.sha256 {
             return Err("ダウンロード後に更新ファイルが変更されました".into());
         }
-        validate_executable(&path)?;
-        std::process::Command::new(path)
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        let mut last_percent = u32::MAX;
+        let plan = crate::app_update::prepare(
+            &path,
+            &staged.candidate.version,
+            |percent, message| {
+                if percent == last_percent {
+                    return;
+                }
+                last_percent = percent;
+                self.publish(app, json!({"state":"preparing","message":message,"percent":percent,"info":{"version":staged.candidate.version}}));
+            },
+        )?;
+        self.publish(app, json!({"state":"applying","message":"ファイルを更新して自動再起動します","percent":95,"info":{"version":staged.candidate.version}}));
+        crate::app_update::launch(&plan)?;
+        // Staging is verified and the helper is ready; the ZIP is no longer
+        // needed. Delete only the exact payload verified above.
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(directory.join("pending-files.json"));
         app.exit(0);
         Ok(())
     }
@@ -296,10 +321,10 @@ impl Drop for Temporary {
 fn valid_hash(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
-fn installer_version(filename: &str) -> Option<semver::Version> {
+fn update_version(filename: &str) -> Option<semver::Version> {
     let version = filename
-        .strip_prefix("TanukiBCL-Tauri-Beta-Setup-")?
-        .strip_suffix(".exe")?;
+        .strip_prefix("TanukiBCL-Tauri-Update-")?
+        .strip_suffix(".zip")?;
     if version.len() > 128
         || version
             .bytes()
@@ -345,7 +370,7 @@ fn select(releases: &Value, current: &str) -> Result<Option<Candidate>, String> 
             let Some(name) = asset["name"].as_str() else {
                 continue;
             };
-            let Some(version) = installer_version(name) else {
+            let Some(version) = update_version(name) else {
                 continue;
             };
             if version <= newest {
@@ -464,7 +489,7 @@ fn website_candidate(
                 let Some(name) = url.path_segments().and_then(|s| s.last()) else {
                     continue;
                 };
-                let Some(version) = installer_version(name) else {
+                let Some(version) = update_version(name) else {
                     continue;
                 };
                 if version <= newest || !release_url(url.as_str(), name) {
@@ -634,7 +659,7 @@ fn file_hash(path: &Path, expected: u64) -> Result<String, String> {
         |_| {},
     )
 }
-fn validate_executable(path: &Path) -> Result<(), String> {
+pub(crate) fn validate_executable(path: &Path) -> Result<(), String> {
     use std::io::{Seek, SeekFrom};
     let mut file = File::open(path).map_err(|e| e.to_string())?;
     let mut header = [0u8; 64];
@@ -658,6 +683,17 @@ fn validate_executable(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "requires a captured public GitHub release list"]
+    fn published_payload_available_to_existing_file_update_clients() {
+        let path = std::env::var("TANUKI_UPDATE_RELEASE_FIXTURE").unwrap();
+        let releases: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        let candidate = select(&releases, "3.2.72-tauri-beta.4").unwrap().unwrap();
+        assert_eq!(candidate.version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(candidate.filename, format!("TanukiBCL-Tauri-Update-{}.zip", env!("CARGO_PKG_VERSION")));
+        assert!(candidate.sha256.is_some() && candidate.checksum.is_some());
+        assert!(select(&releases, env!("CARGO_PKG_VERSION")).unwrap().is_none());
+    }
     fn feed(tags: &[&str]) -> String {
         format!("<feed xmlns=\"http://www.w3.org/2005/Atom\">{}</feed>", tags.iter()
             .map(|tag| format!("<entry><link href=\"https://github.com/{REPOSITORY}/releases/tag/{tag}\"/></entry>"))
@@ -669,7 +705,7 @@ mod tests {
     }
     #[test]
     fn rate_limited_api_uses_public_release_assets_and_exact_download_size() {
-        let name = "TanukiBCL-Tauri-Beta-Setup-3.2.66-tauri-beta.1.exe";
+        let name = "TanukiBCL-Tauri-Update-3.2.66-tauri-beta.1.zip";
         let hash = "a".repeat(64);
         let mut requests = Vec::new();
         let candidate = find_candidate(
@@ -707,7 +743,7 @@ mod tests {
     }
     #[test]
     fn website_rejects_foreign_unsigned_and_older_assets_without_borrowing_other_rows_hashes() {
-        let name = "TanukiBCL-Tauri-Beta-Setup-3.2.66-tauri-beta.1.exe";
+        let name = "TanukiBCL-Tauri-Update-3.2.66-tauri-beta.1.zip";
         for rows in [
             asset_row(name, "example.com", Some(&"a".repeat(64))),
             format!(
@@ -716,7 +752,7 @@ mod tests {
                 asset_row("other.exe", "github.com", Some(&"b".repeat(64)))
             ),
             asset_row(
-                "TanukiBCL-Tauri-Beta-Setup-3.2.62-tauri-beta.8.exe",
+                "TanukiBCL-Tauri-Update-3.2.62-tauri-beta.8.zip",
                 "github.com",
                 Some(&"a".repeat(64)),
             ),
@@ -740,7 +776,7 @@ mod tests {
     }
     #[test]
     fn website_selects_highest_version_and_accepts_a_checksum_sidecar() {
-        let name = "TanukiBCL-Tauri-Beta-Setup-3.2.66-tauri-beta.2.exe";
+        let name = "TanukiBCL-Tauri-Update-3.2.66-tauri-beta.2.zip";
         let candidate = find_candidate(
             "3.2.66-tauri-beta.1",
             |url| {
@@ -752,7 +788,7 @@ mod tests {
                     Ok(format!(
                         "<ul>{}{}{}</ul>",
                         asset_row(
-                            "TanukiBCL-Tauri-Beta-Setup-3.2.66-tauri-beta.10.exe",
+                            "TanukiBCL-Tauri-Update-3.2.66-tauri-beta.10.zip",
                             "github.com",
                             Some(&"a".repeat(64))
                         ),
@@ -800,7 +836,7 @@ mod tests {
                 format!(
                     "<ul>{}</ul>",
                     asset_row(
-                        "TanukiBCL-Tauri-Beta-Setup-3.2.66-tauri-beta.1.exe",
+                        "TanukiBCL-Tauri-Update-3.2.66-tauri-beta.1.zip",
                         "github.com",
                         Some(&"a".repeat(64))
                     )
@@ -878,8 +914,8 @@ mod tests {
         );
     }
     #[test]
-    fn only_newer_hashed_tauri_installers_from_the_release_repository_are_selected() {
-        let name = "TanukiBCL-Tauri-Beta-Setup-3.2.62-tauri-beta.8.exe";
+    fn only_newer_hashed_tauri_update_packages_from_the_release_repository_are_selected() {
+        let name = "TanukiBCL-Tauri-Update-3.2.62-tauri-beta.8.zip";
         let asset = json!({"name":name,"size":12345,"digest":format!("sha256:{}","a".repeat(64)),"browser_download_url":format!("https://github.com/{REPOSITORY}/releases/download/v3.2.62/{name}")});
         let release =
             json!([{"assets":[asset.clone(),{"name":"TanukiBCL-Setup-99.0.0.exe","size":12345}]}]);
@@ -891,7 +927,7 @@ mod tests {
         assert!(select(&json!([{"assets":[bad]}]), "3.2.62-tauri-beta.7")
             .unwrap()
             .is_none());
-        assert!(installer_version("../TanukiBCL.exe").is_none());
+        assert!(update_version("../TanukiBCL.exe").is_none());
     }
     #[test]
     fn streaming_hash_rejects_truncated_or_oversized_updates_without_buffering_the_download() {

@@ -9,6 +9,7 @@ const _: () = assert!(
 #[cfg(feature = "node-compat")]
 mod backend;
 mod diagnostics;
+mod app_update;
 mod native;
 mod overlay;
 mod runtime;
@@ -89,7 +90,7 @@ fn open_window(app: &AppHandle, label: &str) -> tauri::Result<()> {
     let background_probe = std::env::var_os("TANUKI_STARTUP_PROBE").is_some();
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(path.into()))
         .visible(!background_probe)
-        .focused(!background_probe)
+        .focused(!background_probe && app_update::focus_on_creation(label))
         .skip_taskbar(background_probe)
         .title(if label == "main" {
             format!("ベタクル Tauri {}", app.package_info().version)
@@ -318,6 +319,7 @@ async fn ipc(
 }
 
 fn main() {
+    if app_update::early() { return; }
     if voice::run_probe() || native::run_probe() {
         return;
     }

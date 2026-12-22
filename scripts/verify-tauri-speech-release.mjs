@@ -49,7 +49,24 @@ assert.deepEqual(source,base);
 const script=await readFile(join(root,'src-tauri/target/release/nsis/x64/installer.nsi'),'utf8');
 assert(script.includes('!define BUNDLEID "work.kuretoshi.tanukibcl.tauri.beta"'));
 assert(script.includes('!define INSTALLMODE "currentUser"'));
+// Both updater generations must have a payload, and they must install the
+// same executable/resources. Reject installer-only releases before publishing.
+const updateFilename=`TanukiBCL-Tauri-Update-${config.version}.zip`;
+const update=join(root,'dist-tauri',updateFilename);
+const manifest=JSON.parse(execFileSync(archive,['e','-so',update,'update-manifest.json'],{encoding:'utf8',windowsHide:true,maxBuffer:1024*1024}));
+assert.equal(manifest.schema,1);
+assert.equal(manifest.product,config.identifier);
+assert.equal(manifest.platform,'windows-x86_64');
+assert.equal(manifest.version,config.version);
+const expected=[{path:'tanuki-bcl-tauri.exe',bytes:packed.length,sha256:digest(packed)},...resources];
+assert.equal(manifest.files.length,expected.length);
+assert.equal(new Set(manifest.files.map(f=>f.path)).size,expected.length);
+for(const file of expected){
+ const entry=manifest.files.find(f=>f.path===file.path);assert(entry,`Update ZIP missing ${file.path}`);
+ assert.equal(entry.size,file.bytes);assert.equal(entry.sha256,file.sha256);
+}
 const report={version:config.version,passed:true,baseCommit:base.commit,installerBytes:(await stat(setup)).size,installerSha256:digest(await readFile(setup)),executableSha256:digest(executable),packagedExecutableSha256:digest(packed),bundleMarker:'NSS',modelResources:resources.filter(r=>r.path.startsWith('backend/rust-speech/model/')).length,nodeRuntime:false,managedApplicationHelper:false,resources};
+Object.assign(report,{updateFilename,updateBytes:(await stat(update)).size,updateSha256:digest(await readFile(update)),installerAndUpdateEquivalent:true});
 await mkdir(join(root,'docs'),{recursive:true});
-await writeFile(join(root,'docs/validation-tauri-3.2.75-beta1.json'),JSON.stringify(report,null,2)+'\n');
+await writeFile(join(root,`docs/validation-tauri-${config.version.replace('-tauri-beta.','-beta')}.json`),JSON.stringify(report,null,2)+'\n');
 console.log(JSON.stringify({...report,resources:undefined}));

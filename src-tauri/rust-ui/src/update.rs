@@ -4,7 +4,11 @@ use std::future::Future;
 
 pub fn controls(state: &Value, busy: bool) -> (bool, bool) {
     let phase = state["state"].as_str().unwrap_or("idle");
-    let checking = busy || matches!(phase, "checking" | "downloading");
+    let checking = busy
+        || matches!(
+            phase,
+            "checking" | "downloading" | "verifying" | "preparing" | "applying" | "restarting"
+        );
     let start = !checking && start_channel(state).is_some();
     (!checking, start)
 }
@@ -20,8 +24,7 @@ fn start_channel(state: &Value) -> Option<&'static str> {
     }
 }
 
-// Keep the verified Tauri download/install backend. The single Start button
-// only proceeds to installation after a successful completed download.
+// One action downloads the verified payload and starts the file-update helper.
 pub async fn start<F, R>(state: &Value, mut request: F) -> Result<Value, String>
 where
     F: FnMut(&'static str) -> R,
@@ -52,14 +55,26 @@ pub fn render(s: &State) -> String {
     match phase {
         "checking" => status.push_str("<p>アップデートを確認中…</p>"),
         "unavailable" | "not-available" => status.push_str("<p>最新バージョンです</p>"),
-        "downloading" => {
+        "downloading" | "verifying" | "preparing" | "applying" | "restarting" => {
             let value = state["progress"]["percent"]
                 .as_f64()
                 .or_else(|| state["percent"].as_f64())
                 .filter(|n| n.is_finite())
                 .map(|n| format!(" value={}", n.clamp(0.0, 100.0)))
                 .unwrap_or_default();
-            status.push_str(&format!("<p>ダウンロード中…</p><progress class=update-progress max=100{value} aria-label=\"アップデートのダウンロード\"></progress>"));
+            let message = state["message"].as_str().unwrap_or(match phase {
+                "downloading" => "更新をダウンロードしています",
+                "verifying" => "更新データを検証しています",
+                "preparing" => "更新ファイルを準備しています",
+                "applying" => "アプリのファイルを更新しています",
+                _ => "アプリを再起動しています",
+            });
+            let percent = state["percent"]
+                .as_f64()
+                .filter(|n| n.is_finite())
+                .map(|n| format!(" {:.0}%", n.clamp(0.0, 100.0)))
+                .unwrap_or_default();
+            status.push_str(&format!("<p>{}{percent}</p><progress class=update-progress max=100{value} aria-label=\"アップデートの進捗\"></progress>",e(message)));
         }
         "downloaded" => status.push_str("<p>アップデートの準備ができました。</p>"),
         "error" => status.push_str(&format!(
@@ -78,7 +93,7 @@ pub fn render(s: &State) -> String {
         "<div class=update-content><div class=update-status aria-live=polite>{status}</div>\
          <div class=update-actions><button type=button data-action=check-updates {check_disabled}>アップデートを確認</button>\
          <button type=button class=update-start data-action=start-update {start_disabled}>アップデート開始</button></div>\
-         <p class=update-note>アップデート開始後は、ダウンロード完了時にアプリを終了して更新します。</p>{manual}</div>",
+         <p class=update-note>更新を取得・検証した後、アプリのファイルを更新して自動で再起動します。</p>{manual}</div>",
         check_disabled = if check { "" } else { "disabled" },
         start_disabled = if start { "" } else { "disabled" },
     ))
@@ -156,6 +171,10 @@ mod tests {
             "checking",
             "available",
             "downloading",
+            "verifying",
+            "preparing",
+            "applying",
+            "restarting",
             "downloaded",
             "error",
             "not-available",
@@ -168,13 +187,24 @@ mod tests {
             assert_eq!(
                 controls(&s.updater, false),
                 (
-                    !matches!(phase, "checking" | "downloading"),
+                    !matches!(
+                        phase,
+                        "checking"
+                            | "downloading"
+                            | "verifying"
+                            | "preparing"
+                            | "applying"
+                            | "restarting"
+                    ),
                     matches!(phase, "available" | "downloaded")
                 )
             );
             assert_eq!(controls(&s.updater, true), (false, false));
             assert_eq!(html.contains("手動でダウンロード"), phase == "error");
-            if phase == "downloading" {
+            if matches!(
+                phase,
+                "downloading" | "verifying" | "preparing" | "applying" | "restarting"
+            ) {
                 assert!(html.contains("value=100"));
             }
         }

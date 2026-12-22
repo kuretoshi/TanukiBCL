@@ -4,7 +4,7 @@ use super::memory::{slice, u32_at};
 use std::{
     collections::BTreeMap,
     fs,
-    io::{Read, Seek, SeekFrom},
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -94,6 +94,61 @@ pub fn index(path: &Path) -> Result<Vec<Entry>, String> {
     Ok(entries)
 }
 impl Entry {
+    /// Stream a bounded application payload without retaining compressed or
+    /// decoded model/executable copies in memory. Callers verify SHA-256.
+    pub fn copy_to(
+        &self,
+        output: &mut impl Write,
+        limit: u64,
+        mut progress: impl FnMut(u64),
+    ) -> Result<u64, String> {
+        if self.size as u64 > limit
+            || self.compressed > 512 * 1024 * 1024
+            || ![0, 8].contains(&self.method)
+        {
+            return Err("Unsupported ZIP payload".into());
+        }
+        let mut file = fs::File::open(&self.archive).map_err(|e| e.to_string())?;
+        let header = block(&mut file, self.offset, 30)?;
+        if u32_at(&header, 0)? != 0x0403_4b50 || u16_at(&header, 6)? & 1 != 0 {
+            return Err("Invalid ZIP payload header".into());
+        }
+        let start = self.offset + 30 + u16_at(&header, 26)? as u64 + u16_at(&header, 28)? as u64;
+        if start
+            .checked_add(self.compressed as u64)
+            .is_none_or(|end| end > file.metadata().map(|m| m.len()).unwrap_or(0))
+        {
+            return Err("Truncated ZIP payload".into());
+        }
+        file.seek(SeekFrom::Start(start))
+            .map_err(|e| e.to_string())?;
+        let input = file.take(self.compressed as u64);
+        let mut source: Box<dyn Read> = if self.method == 0 {
+            Box::new(input)
+        } else {
+            Box::new(flate2::read::DeflateDecoder::new(input))
+        };
+        let mut buffer = [0u8; 65536];
+        let mut total = 0u64;
+        loop {
+            let n = source.read(&mut buffer).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            total = total
+                .checked_add(n as u64)
+                .ok_or("ZIP payload size overflow")?;
+            if total > limit || total > self.size as u64 {
+                return Err("ZIP payload exceeds declared size".into());
+            }
+            output.write_all(&buffer[..n]).map_err(|e| e.to_string())?;
+            progress(total);
+        }
+        if total != self.size as u64 {
+            return Err("Truncated ZIP payload".into());
+        }
+        Ok(total)
+    }
     pub fn size(&self) -> usize {
         self.size
     }

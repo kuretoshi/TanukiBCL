@@ -12,7 +12,7 @@ mod snr_cosmetics;
 mod sprite;
 mod texture;
 mod toh;
-mod zip;
+pub(crate) mod zip;
 use base64::Engine;
 use serde_json::{json, Value};
 use std::{fs, path::Path};

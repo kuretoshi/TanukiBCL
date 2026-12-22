@@ -123,6 +123,9 @@ pub fn start() -> Result<(), JsValue> {
         }
         transport::ipc("START_HOOK", vec![]).await?;
         render(&state, true);
+        if state.borrow().view == "app" {
+            transport::ipc("updater:ready", vec![]).await?;
+        }
         if state.borrow().view == "lobbies" {
             let result = transport::native("lobby-browser", json!({"action":"list"})).await?;
             state.borrow_mut().result["lobbyBrowser"] = result;

@@ -12,7 +12,7 @@ mod reader;
 mod reader_startup;
 mod services;
 mod settings;
-mod updater;
+pub(crate) mod updater;
 
 use base64::Engine;
 use reqwest::blocking::Client;
@@ -230,6 +230,7 @@ impl Backend {
         let get = |index| args.get(index).cloned().unwrap_or(Value::Null);
         let text = |index| args.get(index).and_then(Value::as_str).unwrap_or("");
         if [
+            "updater:ready",
             "updater:get-state",
             "updater:check",
             "update-app",

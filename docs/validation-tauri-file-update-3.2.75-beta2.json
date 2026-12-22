@@ -1,0 +1,55 @@
+{
+  "passed": true,
+  "version": "3.2.75-tauri-beta.2",
+  "executableSha256": "1ddf8ced471c3e200e99c0c34ad6449316bd4190a42971de9657ad81a03f967a",
+  "cases": [
+    {
+      "case": "reject-hash",
+      "passed": true
+    },
+    {
+      "case": "reject-product",
+      "passed": true
+    },
+    {
+      "case": "reject-path",
+      "passed": true
+    },
+    {
+      "case": "reject-duplicate",
+      "passed": true
+    },
+    {
+      "case": "reject-junction-without-changing-linked-files",
+      "passed": true
+    },
+    {
+      "case": "replace-and-restart-acknowledged",
+      "passed": true,
+      "changedFiles": 3,
+      "unchangedModelCopied": false,
+      "settingsPreserved": true,
+      "cleanupVerified": true
+    },
+    {
+      "case": "startup-failure-restores-old-version",
+      "passed": true,
+      "message": "更新後の起動を確認できなかったため、前のバージョンに戻しました"
+    },
+    {
+      "case": "file-in-use-rolls-back-earlier-swaps",
+      "passed": true,
+      "message": "プロセスはファイルにアクセスできません。別のプロセスが使用中です。 (os error 32)"
+    },
+    {
+      "case": "interrupted-transaction-recovers-on-launch",
+      "passed": true,
+      "message": "前のバージョンに戻しました"
+    }
+  ],
+  "realFileReplacement": true,
+  "realChildRestart": true,
+  "visibleWindows": false,
+  "audioDevicesUsed": false,
+  "usesMouseOrKeyboard": false
+}
