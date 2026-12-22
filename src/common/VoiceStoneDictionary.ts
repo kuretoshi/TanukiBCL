@@ -1,4 +1,4 @@
-import { validStoneWord } from './VoiceStoneSpeech';
+import { stoneTextPrefix, validStoneWord } from './VoiceStoneSpeech';
 
 export interface VoiceStoneDictionaryEntry {
 	word: string;
@@ -119,6 +119,36 @@ export interface VoiceStoneRoomDictionary extends VoiceStoneDictionary {
 	error?: string;
 }
 export const emptyStoneDictionary: VoiceStoneDictionary = { schema: 1, entries: [] };
+
+/** Correct explicit readings in place; never select a later dictionary word instead of the sentence prefix. */
+export function stoneDictionaryText(
+	text: string,
+	maximum: number,
+	dictionary: VoiceStoneDictionary
+): string | undefined {
+	if (typeof text !== 'string' || text.length > 4096 || /[<>\p{Cc}\p{Cf}]/u.test(text)) return;
+	const source = Array.from(text.normalize('NFKC').replace(/\s/gu, ''));
+	const choices = dictionary.entries
+		.flatMap((entry) =>
+			[entry.word, ...entry.readings].map((alias) => ({
+				from: speechDictionaryKey(alias),
+				length: Array.from(alias.normalize('NFKC').replace(/\s/gu, '')).length,
+				to: entry.word,
+			}))
+		)
+		.sort((a, b) => b.length - a.length);
+	let output = '';
+	for (let offset = 0; offset < source.length;) {
+		const match = choices.find(
+			(choice) =>
+				choice.from && speechDictionaryKey(source.slice(offset, offset + choice.length).join('')) === choice.from
+		);
+		output += match ? match.to : source[offset];
+		offset += match ? match.length : 1;
+		if (output.length > 4096) return;
+	}
+	return stoneTextPrefix(output, maximum);
+}
 export function validRoomStoneDictionary(value: unknown): value is VoiceStoneRoomDictionary {
 	if (!value || typeof value !== 'object') return false;
 	const d = value as VoiceStoneRoomDictionary;

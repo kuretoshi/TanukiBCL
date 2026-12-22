@@ -10,12 +10,8 @@ import {
 import { GameState, type AmongUsState } from '../../common/AmongUsState';
 import { hasTanukiAddon } from '../../common/tanukiAddon';
 import { ipcRenderer } from '../lib/electron-bridge';
-import { recognisedStoneWord } from '../../common/VoiceStoneSpeech';
-import {
-	roomStoneDictionary,
-	registeredStoneTokens,
-	type VoiceStoneDictionary,
-} from '../../common/VoiceStoneDictionary';
+import { recognisedStoneTranscript } from '../../common/VoiceStoneSpeech';
+import { roomStoneDictionary, stoneDictionaryText, type VoiceStoneDictionary } from '../../common/VoiceStoneDictionary';
 import { voiceStoneRecognition } from './voiceStoneRecognition';
 
 type Message = { result?: { text?: string; partial?: string; result?: unknown } };
@@ -549,8 +545,9 @@ export class HeroSpeech {
 	private acceptJob(capture: Capture, job: HeroSpeechPlayer, text: unknown, final: boolean, tokens?: unknown): void {
 		if (job.expires <= Date.now() || this.handled.has(this.jobKey(job))) return;
 		if (job.kind === 'stone') {
-			const registered = registeredStoneTokens(tokens, final, job.maxCharacters, this.dictionary);
-			const word = registered.matched ? registered.word : recognisedStoneWord(tokens, final, job.maxCharacters);
+			const transcript = recognisedStoneTranscript(tokens, final);
+			const word =
+				transcript === undefined ? undefined : stoneDictionaryText(transcript, job.maxCharacters, this.dictionary);
 			if (final && this.localStoneVisible && job.playerId === this.local)
 				voiceStoneRecognition.result(
 					capture.session,

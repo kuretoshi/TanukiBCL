@@ -19,7 +19,7 @@ try {
  const common=await load('src/common/HeroSpeech.ts','policy');
  const stoneSpeech=await load('src/common/VoiceStoneSpeech.ts','stone-policy');
  const stoneTokens=[{word:'えっと',conf:.9},{word:'猫',conf:.95},{word:'です',conf:1}];
- assert.equal(stoneSpeech.recognisedStoneWord(stoneTokens,true,8),'猫','only one word, never the sentence');
+ assert.equal(stoneSpeech.recognisedStoneWord(stoneTokens,true,8),'えっと猫です','the sentence prefix crosses token boundaries');
  assert.equal(stoneSpeech.recognisedStoneWord(stoneTokens,false,8),undefined,'partial recognition cannot petrify');
  assert.equal(stoneSpeech.recognisedStoneWord(undefined,true,8),undefined,'no fallback to full transcript');
  assert.equal(stoneSpeech.recognisedStoneWord([{word:'猫',conf:.1},{word:'犬',conf:'bad'}],true,8),undefined);
@@ -154,7 +154,7 @@ try {
  assert.equal(stoneReports().length,0,'partial and full-transcript-only results ignored');
  stoneLocal.events.result({result:{text:'えっと 猫 です',result:stoneTokens}});
  stoneLocal.events.result({result:{text:'犬',result:[{word:'犬',conf:1}]}});
- assert.equal(stoneReports().length,1,'one stone per request'); assert.equal(stoneReports()[0][5],'猫');
+ assert.equal(stoneReports().length,1,'one stone per request'); assert.equal(stoneReports()[0][5],'えっと猫です');
  snapshot={...snapshot,players:[{...job(3,'hero',9),words:['闇落ち','やみおち']}]};
  speech.setContext({...state,isHost:false}); await speech.poll();
  assert.equal(speech.captures.size,0,'nonhost cannot keep remote captures');

@@ -29,7 +29,47 @@ fn valid(value: &str, maximum: usize) -> bool {
         && value.chars().all(|c| c.is_alphanumeric() || matches!(c, 'ー' | '々'))
 }
 
+pub fn text_prefix(text: &str, maximum: usize) -> Option<String> {
+    if !(1..=12).contains(&maximum) || text.encode_utf16().count() > 4096 { return None; }
+    let mut letters = String::new();
+    for c in text.nfkc() {
+        if c.is_control() || matches!(c, '<' | '>') { return None; }
+        if c.is_whitespace() || "、。,.!！?？・:：;；…「」『』（）()【】[]\"'".contains(c) { continue; }
+        if !c.is_alphanumeric() && !matches!(c, 'ー' | '々') { return None; }
+        letters.push(c);
+    }
+    let prefix: String = letters.chars().take(maximum).collect();
+    valid(&prefix, maximum).then_some(prefix)
+}
+
+pub fn confident_transcript(tokens: &Value, final_result: bool) -> Option<String> {
+    let tokens = tokens.as_array().filter(|t| final_result && t.len() <= 64)?;
+    let mut text = String::new();
+    for token in tokens {
+        let word = token["word"].as_str().filter(|w| w.encode_utf16().count() <= 64)?;
+        if token.get("conf").is_some_and(|c| !c.as_f64().is_some_and(|n| n.is_finite() && n >= 0.55)) { break; }
+        text.push_str(word);
+    }
+    (!text.is_empty()).then_some(text)
+}
+
 impl Dictionary {
+    pub fn stone_text(&self, text: &str, maximum: usize) -> Option<String> {
+        if text.encode_utf16().count() > 4096 || text.chars().any(|c| c.is_control() || matches!(c, '<' | '>')) { return None; }
+        let source: Vec<char> = text.nfkc().filter(|c| !c.is_whitespace()).collect();
+        let mut choices: Vec<_> = self.entries.iter().flat_map(|entry| std::iter::once(&entry.word).chain(entry.readings.iter()).map(|alias|
+            (speech_key(alias), alias.nfkc().filter(|c| !c.is_whitespace()).count(), entry.word.as_str()))).collect();
+        choices.sort_by_key(|p| std::cmp::Reverse(p.1));
+        let mut output = String::new();
+        let mut offset = 0;
+        while offset < source.len() {
+            let found = choices.iter().find(|(key,length,_)| !key.is_empty() && speech_key(&source[offset..(offset+length).min(source.len())].iter().collect::<String>()) == *key);
+            if let Some((_,length,word)) = found { output.push_str(word); offset += length; }
+            else { output.push(source[offset]); offset += 1; }
+            if output.encode_utf16().count() > 4096 { return None; }
+        }
+        text_prefix(&output,maximum)
+    }
     pub fn value(&self) -> Value {
         serde_json::json!({"schema":1,"entries":self.entries.iter().map(|e|
             serde_json::json!({"word":e.word,"readings":e.readings})).collect::<Vec<_>>()})
@@ -109,6 +149,17 @@ impl Dictionary {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn transcript_prefix_keeps_sentence_order_and_dictionary_replacements_in_place() {
+        let dictionary=Dictionary::parse(serde_json::json!({"schema":1,"entries":[{"word":"醤油","readings":["ショーユ"]}]}).to_string().as_bytes()).unwrap();
+        assert_eq!(dictionary.stone_text("ぼくはしょーゆが好き",6).as_deref(),Some("ぼくは醤油が"));
+        assert_eq!(dictionary.stone_text("いまからショーユ",4).as_deref(),Some("いまから"));
+        assert_eq!(text_prefix("インポスターが来た",8).as_deref(),Some("インポスターが来"));
+        assert_eq!(text_prefix("えっと、猫です。",8).as_deref(),Some("えっと猫です"));
+        assert_eq!(text_prefix("𠮷野家です",1).as_deref(),Some("𠮷"));
+        assert!(text_prefix("猫\n犬",8).is_none());assert!(text_prefix("<b>猫",8).is_none());
+        assert!(text_prefix("猫🐈",8).is_none());assert!(text_prefix("猫",13).is_none());
+    }
     use super::*;
     fn dictionary() -> Dictionary {
         Dictionary::parse(br#"{"schema":1,"entries":[]}"#).unwrap()

@@ -105,21 +105,21 @@ try {
 			text: 'インポスターがいました',
 			word: 'インポスター',
 		}),
-		{ text: 'インポスターがいました', word: 'インポスター' }
+		{ text: 'インポスターがいました', word: 'インポスターがい' }
 	);
 	assert.deepEqual(await respond(() => worker.transcribeStone(wav, 8, signal()), { text: 'えー、あの' }), {
 		text: 'えー、あの',
-		word: undefined,
+		word: 'えーあの',
 	});
 	assert.deepEqual(
 		await respond(() => worker.transcribeStone(wav, 1, signal()), { text: 'インポスター', word: 'インポスター' }),
-		{ text: 'インポスター', word: undefined },
-		'Invalid adopted word is excluded'
+		{ text: 'インポスター', word: 'イ' },
+		'The room limit truncates the complete transcript'
 	);
 	assert.equal(
 		await respond(() => worker.transcribe(wav, 8, signal()), { word: '猫' }),
-		'猫',
-		'Legacy word-only response remains compatible'
+		undefined,
+		'A missing transcript cannot fall back to a worker-selected later word'
 	);
 	assert.equal(
 		await respond(() => worker.transcribeText(wav, signal()), { text: '猫がいました', word: '猫' }),

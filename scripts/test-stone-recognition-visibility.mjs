@@ -114,14 +114,14 @@ try {
 	assert.equal(view.getSnapshot().text, '', 'Host-recognised remote speech never replaces the local display');
 	capture.events.partialresult({ result: { partial: 'インポスター' } });
 	assert.equal(view.getSnapshot().text, '', 'An unfinished hypothesis is not presented as a final transcript');
-	capture.events.result({ result: { text: 'えっと', result: [{ word: 'えっと', conf: 1 }] } });
+	capture.events.result({ result: { text: 'えっと', result: [{ word: 'えっと', conf: .1 }] } });
 	assert.equal(view.getSnapshot().text, 'えっと');
-	assert.equal(view.getSnapshot().word, undefined, 'Recognised filler is visible without becoming a stone');
+	assert.equal(view.getSnapshot().word, undefined, 'Low-confidence speech is visible without becoming a stone');
 	capture.events.result({
 		result: {
 			text: '音 ポスター',
 			result: [
-				{ word: '音', conf: 0.262804 },
+				{ word: '音', conf: 0.9 },
 				{ word: 'ポスター', conf: 0.841748 },
 			],
 		},
@@ -130,9 +130,9 @@ try {
 		engine: 'vosk',
 		phase: 'result',
 		text: 'えっと 音 ポスター',
-		word: 'ポスター',
+		word: '音ポスター',
 	});
-	assert.equal(sent.find((m) => m[0] === 'NOS_HERO_SPEECH_WORD' && m[2] === 1)?.[5], 'ポスター');
+	assert.equal(sent.find((m) => m[0] === 'NOS_HERO_SPEECH_WORD' && m[2] === 1)?.[5], '音ポスター');
 	const completed = view.getSnapshot();
 	capture.events.result({ result: { text: '猫', result: [{ word: '猫', conf: 1 }] } });
 	assert.equal(view.getSnapshot(), completed, 'A replay cannot replace the adopted word');

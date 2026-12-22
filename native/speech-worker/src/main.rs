@@ -19,38 +19,12 @@ fn valid_word(word: &str, max: usize) -> bool {
             .chars()
             .all(|c| c.is_alphanumeric() || c == 'ー' || c == '々')
 }
+#[path = "../../voice-stone-dictionary.rs"]
+mod stone_dictionary;
 fn word(text: &str, max: usize) -> Option<String> {
-    let text: String = text.nfkc().collect();
-    let function = [
-        "えー",
-        "ええ",
-        "えっと",
-        "あの",
-        "その",
-        "この",
-        "それ",
-        "これ",
-        "はい",
-        "うん",
-        "は",
-        "が",
-        "の",
-        "を",
-        "に",
-        "へ",
-        "と",
-        "で",
-        "も",
-        "ね",
-        "よ",
-        "です",
-        "ます",
-        "だ",
-    ];
-    tinysegmenter::tokenize(&text)
-        .into_iter()
-        .find(|w| valid_word(w, max) && !function.contains(&w.as_str()))
+    stone_dictionary::text_prefix(text, max)
 }
+
 fn wav(bytes: &[u8]) -> Result<Vec<f32>, &'static str> {
     if bytes.len() < 3244 || bytes.len() > 320044 || bytes.len() % 2 != 0 {
         return Err("audio_size");
@@ -172,10 +146,10 @@ mod tests {
     fn japanese_words() {
         assert_eq!(
             word("インポスターが来た", 8).as_deref(),
-            Some("インポスター")
+            Some("インポスターが来")
         );
-        assert_eq!(word("えっと、猫です", 8).as_deref(), Some("猫"));
-        assert!(word("インポスター", 3).is_none());
+        assert_eq!(word("えっと、猫です", 8).as_deref(), Some("えっと猫です"));
+        assert_eq!(word("インポスター", 3).as_deref(), Some("インポ"));
     }
     #[test]
     fn invalid_audio() {

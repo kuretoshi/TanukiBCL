@@ -6,7 +6,7 @@ import { validStoneWord } from '../common/VoiceStoneSpeech';
 import { validStoneWav } from './voiceStoneAudio';
 import { vcRuntimeInstalled } from './vcRuntime';
 import type { SharedSpeechStatus } from '../common/SharedSpeechSetup';
-import { registeredStoneWord, type VoiceStoneDictionary, emptyStoneDictionary } from '../common/VoiceStoneDictionary';
+import { stoneDictionaryText, type VoiceStoneDictionary, emptyStoneDictionary } from '../common/VoiceStoneDictionary';
 
 export function localSpeechRoot(): string {
 	return join(process.env.LOCALAPPDATA ?? '', 'TanukiBCL', 'Speech', 'sherpa-2.0.2');
@@ -94,11 +94,10 @@ class LocalStoneWorker {
 			clearTimeout(request.timer);
 			this.pending.delete(result.id);
 			error = result.error ? '高精度ローカル認識に失敗しました。モデルを確認してください。' : '';
-			const registered =
+			const word =
 				typeof result.text === 'string' && !result.error
-					? registeredStoneWord(result.text, request.maximum, request.dictionary)
-					: { matched: false as const };
-			const word = result.error ? undefined : registered.matched ? registered.word : result.word;
+					? stoneDictionaryText(result.text, request.maximum, request.dictionary)
+					: undefined;
 			request.resolve({
 				text: typeof result.text === 'string' && result.text.length <= 4096 && !result.error ? result.text : undefined,
 				word: validStoneWord(word, request.maximum) ? word : undefined,
