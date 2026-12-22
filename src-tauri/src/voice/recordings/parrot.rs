@@ -1,8 +1,8 @@
-//! 16 kHz listener-local captures. Raw inputs only; playback never feeds capture.
+//! Native 48 kHz listener-local captures without unfiltered decimation/sample holding. Raw inputs only; playback never feeds capture.
 use super::*;
 use serde_json::{json, Map};
-const HZ: u64 = 16000;
-const HISTORY: usize = 4800;
+const HZ: u64 = 48000;
+const HISTORY: usize = 14400;
 struct Recording {
     pcm: Clip,
     source: u64,
@@ -25,6 +25,7 @@ struct Input {
     volume: f32,
     history: VecDeque<(u64, f32)>,
     energy: f32,
+    next_stamp: Option<u64>,
 }
 #[derive(Default)]
 pub(super) struct Bank {
@@ -134,6 +135,7 @@ impl Bank {
             };
             if !self.tasks || !self.enabled || !input.allowed {
                 input.history.clear();
+                input.next_stamp = None;
                 input.energy = 0.;
             }
         }
@@ -187,8 +189,8 @@ impl Bank {
                     Clip::new((seconds(entry) * HZ as f64).ceil() as usize, budget, true)
                 {
                     let source = entry["sourceId"].as_u64().unwrap();
-                    let start = (entry["started"].as_u64().unwrap() * 16)
-                        .saturating_sub(if entry["mode"] == "clone" { 0 } else { 2400 });
+                    let start = (entry["started"].as_u64().unwrap() * 48)
+                        .saturating_sub(if entry["mode"] == "clone" { 0 } else { 7200 });
                     let mut clip = Recording { pcm, source, start };
                     if let Some(input) = self.inputs.get(&source).filter(|i| i.allowed) {
                         for (stamp, sample) in &input.history {
@@ -212,7 +214,7 @@ impl Bank {
                 slot.cursor = None;
                 slot.energy.clear();
                 slot.sum = 0.;
-                let offset = t.saturating_sub(entry["playStarted"].as_u64().unwrap()) * 16;
+                let offset = t.saturating_sub(entry["playStarted"].as_u64().unwrap()) * 48;
                 if play > 0 && self.tasks && self.enabled && (looping || near(entry, me, state)) {
                     if let Some(clip) = entry["playClip"]
                         .as_u64()
@@ -225,7 +227,7 @@ impl Bank {
                             offset as usize
                         };
                         if offset < n {
-                            slot.cursor = Some(offset * 3);
+                            slot.cursor = Some(offset);
                         }
                     }
                 }
@@ -284,31 +286,35 @@ impl Bank {
         };
         if !allowed || !input.allowed {
             input.history.clear();
+            input.next_stamp = None;
             input.energy = 0.;
             return;
         }
-        if stamp % 3 != 0 {
-            return;
-        }
-        let stamp = stamp / 3;
-        input.energy += (raw * raw - input.energy) * 0.005;
+        // Input callbacks can arrive in bursts; preserve sample continuity instead
+        // of overwriting a previous block or leaving holes on each arrival.
+        let stamp = input
+            .next_stamp
+            .filter(|next| next.abs_diff(stamp) < HZ / 4)
+            .unwrap_or(stamp);
+        input.next_stamp = Some(stamp + 1);
+        input.energy += (raw * raw - input.energy) * (0.005 / 3.);
         input.history.push_back((stamp, raw));
         if input.history.len() > HISTORY {
             input.history.pop_front();
         }
-        if self.host && stamp % 320 == 0 && input.energy >= 0.008f32.powi(2) {
+        if self.host && stamp % 960 == 0 && input.energy >= 0.008f32.powi(2) {
             for ((owner, bird), slot) in &mut self.slots {
                 let clone = slot.entry["mode"] == "clone";
-                let end = slot.entry["started"].as_u64().unwrap_or(0) * 16
-                    + (seconds(&slot.entry) * 16000.) as u64;
+                let end = slot.entry["started"].as_u64().unwrap_or(0) * 48
+                    + (seconds(&slot.entry) * 48000.) as u64;
                 if !clone
                     && self.host
                     && input.energy >= 0.008f32.powi(2)
                     && stamp >= slot.requested
-                    && !(slot.entry["recordId"] != 0 && stamp < end + 2400)
+                    && !(slot.entry["recordId"] != 0 && stamp < end + 7200)
                     && near(&slot.entry, &input.player, &self.state)
                 {
-                    slot.requested = stamp + (seconds(&slot.entry) * 16000.) as u64 + 3200;
+                    slot.requested = stamp + (seconds(&slot.entry) * 48000.) as u64 + 9600;
                     if self.requests.len() < 120 {
                         self.requests.push((*owner, *bird, player));
                     }
@@ -344,7 +350,7 @@ impl Bank {
                 slot.cursor = None;
                 continue;
             };
-            let n = clip.pcm.data.len() * 3;
+            let n = clip.pcm.data.len();
             if cursor >= n && slot.entry["mode"] != "clone" {
                 slot.cursor = None;
                 continue;
@@ -353,13 +359,13 @@ impl Bank {
                 slot.cursor = None;
                 continue;
             }
-            let sample = clip.pcm.data[(cursor % n) / 3];
+            let sample = clip.pcm.data[cursor % n];
             slot.cursor = Some(cursor % n + 1);
-            if cursor % 3 == 0 {
+            {
                 let square = sample * sample;
                 slot.energy.push_back(square);
                 slot.sum += square;
-                if slot.energy.len() > 1920 {
+                if slot.energy.len() > 5760 {
                     slot.sum -= slot.energy.pop_front().unwrap();
                 }
             }
@@ -408,6 +414,37 @@ fn write(clip: &mut Recording, stamp: u64, raw: f32) {
 mod tests {
     use super::*;
     #[test]
+    fn clone_preserves_full_rate_waveform_without_sample_holding() {
+        let mut s = state(true);
+        let mut bank = Bank::default();
+        let budget = Arc::default();
+        update(&mut bank, &s, &budget, 10000, true);
+        for i in 0..480000u64 {
+            let sample =
+                0.5 * (2.0 * std::f64::consts::PI * 5300.0 * i as f64 / 48000.0).sin() as f32;
+            let jitter = [0, 18, 4, 27, 1][(i / 960 % 5) as usize];
+            bank.input(1, sample, 10000 * 48 + i + jitter * 48, true);
+        }
+        s["nosParrots"][0]["playId"] = json!(1);
+        s["nosParrots"][0]["playClip"] = json!(1);
+        s["nosParrots"][0]["playStarted"] = json!(20000);
+        update(&mut bank, &s, &budget, 20000, true);
+        let mut error = 0.0;
+        for i in 0..480000u64 {
+            let expected = 0.5
+                * (2.0 * std::f64::consts::PI * 5300.0 * i as f64 / 48000.0).sin() as f32
+                / std::f32::consts::SQRT_2;
+            error += (bank.next(false)[0] as f64 - expected as f64).powi(2);
+        }
+        assert!(
+            error / 480000.0 < 1e-12,
+            "clone changed clean PCM: MSE={}",
+            error / 480000.0
+        );
+        bank.clear();
+        assert_eq!(budget.load(Ordering::Relaxed), 0);
+    }
+    #[test]
     fn no_parrot_roles_allocate_no_input_history_or_capture_targets() {
         let mut s = state(false);
         s["nosParrots"] = json!([]);
@@ -450,7 +487,7 @@ mod tests {
         let mut b = Bank::default();
         let budget = Arc::default();
         update(&mut b, &s, &budget, 10000, true);
-        assert_eq!(budget.load(Ordering::Relaxed), 160000 * 4);
+        assert_eq!(budget.load(Ordering::Relaxed), 480000 * 4);
         for i in 0..480000 {
             b.input(1, 0.5, 10000 * 48 + i, true);
         }
@@ -553,7 +590,7 @@ mod tests {
             }
         }
         assert_eq!(b.slots[&(0, 1)].clips.len(), 5);
-        assert_eq!(budget.load(Ordering::Relaxed), 5 * 24000 * 4);
+        assert_eq!(budget.load(Ordering::Relaxed), 5 * 72000 * 4);
         s["nosParrots"][0]["playId"] = json!(1);
         s["nosParrots"][0]["playClip"] = json!(5);
         s["nosParrots"][0]["playStarted"] = json!(24000);
