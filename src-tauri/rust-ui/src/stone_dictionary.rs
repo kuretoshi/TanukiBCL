@@ -58,12 +58,25 @@ pub fn render(state:&State)->String{
     }
     let cancel=if editing{"<button type=button data-action=stone-dictionary-cancel>編集を取り消す</button>"}else{""};
     let error=if state.result["stoneDictionaryError"].is_string(){text(&state.result["stoneDictionaryError"])}else{text(&state.result["stoneDictionary"]["error"])};
-    format!("<div class=stone-dictionary-content><p class=hint>認識した文章に登録語が含まれていると、一つの語として優先して石にします。例：もちの神。部屋の文字数上限を超えた語は採用しません。</p><div class=outlined-field><input id=stone-dictionary-word data-form=stoneDictionaryWord maxlength=24 placeholder=\" \" value=\"{word}\" {disabled}><label for=stone-dictionary-word>石にする単語（1〜12文字）</label></div><div class=outlined-field><textarea id=stone-dictionary-readings data-form=stoneDictionaryReadings maxlength=320 rows=3 placeholder=\" \" {disabled}>{readings}</textarea><label for=stone-dictionary-readings>別の表記・読み方（任意）</label></div><p class=hint>複数の読み方は改行で区切ります（3件まで）。空白・記号は使用できません。</p><div class=speech-model-actions><button type=button data-action=stone-dictionary-add {disabled}>{register}</button>{cancel}<button type=button data-action=stone-dictionary-reload>再読み込み</button></div><p class=hint role=alert>{error}</p><p class=hint>{count} / 100語</p><div class=stone-dictionary-list>{rows}</div><p class=hint>ホストが登録した辞書を部屋全員で共有します。参加者は閲覧のみできます。音声認識の全文自体は変わりません。</p></div>",
+    format!("<div class=stone-dictionary-content><p class=hint>登録した単語名と読み方を、変身・NGワード・音声認証・ボイスストーンの判定に共通で使用します。ボイスストーンは部屋の文字数上限を超える語を採用しません。</p><div class=outlined-field><input id=stone-dictionary-word data-form=stoneDictionaryWord maxlength=24 placeholder=\" \" value=\"{word}\" {disabled}><label for=stone-dictionary-word>単語名（1〜12文字）</label></div><div class=outlined-field><textarea id=stone-dictionary-readings data-form=stoneDictionaryReadings maxlength=320 rows=3 placeholder=\" \" {disabled}>{readings}</textarea><label for=stone-dictionary-readings>読み方</label></div><p class=hint>複数の読み方は改行で区切ります（3件まで）。空白・記号は使用できません。</p><div class=speech-model-actions><button type=button data-action=stone-dictionary-add {disabled}>{register}</button>{cancel}<button type=button data-action=stone-dictionary-reload>再読み込み</button></div><p class=hint role=alert>{error}</p><p class=hint>{count} / 100語</p><div class=stone-dictionary-list>{rows}</div><p class=hint>ホストが登録した辞書を部屋全員で共有します。参加者は閲覧のみできます。音声認識の全文自体は変わりません。</p></div>",
         word=e(&text(&state.form["stoneDictionaryWord"])),readings=e(&text(&state.form["stoneDictionaryReadings"])),register=if editing{"変更を保存"}else{"登録"},error=e(&error),count=entries.map_or(0,Vec::len))
 }
 
 #[cfg(test)]
 mod tests{
+    #[test]
+    fn speech_settings_opens_dedicated_dictionary_view(){
+        let mut state=State::for_view("settings","test");state.category="advanced".into();
+        let settings=crate::settings::render(&state);
+        assert!(settings.contains("data-action=open-speech-dictionary"));
+        assert!(!settings.contains("id=stone-dictionary-word"));
+        let state=State::for_view("speech-dictionary","test");
+        let view=crate::views::body(&state);
+        assert!(view.contains("id=stone-dictionary-word")&&view.contains("id=stone-dictionary-readings"));
+        assert!(view.contains("単語名")&&view.contains("読み方"));
+        assert!(crate::chrome::header(&state).contains("音声認識の登録辞書"));
+    }
+
     use super::*;
     #[test]
     fn registration_form_separates_display_and_readings_and_escapes_saved_words(){

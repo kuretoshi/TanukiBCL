@@ -121,6 +121,17 @@ fn matches_forbidden(text: &str, words: Option<&Vec<Value>>) -> bool {
     })
 }
 pub fn matches(text: &str, job: &Value, final_result: bool) -> bool {
+    matches_dictionary(text, job, final_result, &crate::native::stone_dictionary::Dictionary::default())
+}
+pub fn matches_dictionary(text:&str,job:&Value,final_result:bool,dictionary:&crate::native::stone_dictionary::Dictionary)->bool{
+    if text.encode_utf16().count()>4096{return false;}
+    let reading=job["kind"]=="ng";
+    let text=dictionary.replace(text,reading);
+    let mut job=job.clone();
+    if let Some(words)=job["words"].as_array(){job["words"]=json!(words.iter().filter_map(Value::as_str).map(|word|dictionary.replace(word,reading)).collect::<Vec<_>>());}
+    matches_plain(&text,&job,final_result)
+}
+fn matches_plain(text: &str, job: &Value, final_result: bool) -> bool {
     if text.encode_utf16().count() > 4096 || job["kind"] == "ng" && !final_result {
         return false;
     }
@@ -638,7 +649,7 @@ fn run(
                     if if j["kind"] == "stone" {
                         word.is_none()
                     } else {
-                        !matches(text, j, final_result)
+                        !matches_dictionary(text, j, final_result, &c.dictionary)
                     } {
                         if j["kind"] == "hero" {
                             d.partial_at = None;
@@ -743,6 +754,26 @@ pub fn probe(path: &Path, pcm_path: Option<&Path>) -> Result<Value, String> {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shared_dictionary_is_used_by_all_speech_jobs_without_relaxing_final_or_trigger_rules(){
+        let dictionary=crate::native::stone_dictionary::Dictionary::parse(br#"{"schema":1,"entries":[]}"#).unwrap();
+        assert!(!super::matches_dictionary("しお",&serde_json::json!({"kind":"ng","words":["しょうゆ"]}),true,&dictionary));
+        let dictionary=crate::native::stone_dictionary::Dictionary::parse(serde_json::json!({"schema":1,"entries":[
+            {"word":"醤油","readings":["しょうゆ","しょーゆ"]},
+            {"word":"変身","readings":["へんちん"]},
+            {"word":"蒸着","readings":["ちゃくそう"]},
+            {"word":"承認","readings":["しょうにんです"]}
+        ]}).to_string().as_bytes()).unwrap();
+        let ng=serde_json::json!({"kind":"ng","words":["醤油"]});
+        assert!(super::matches_dictionary("いまからショーユです",&ng,true,&dictionary));
+        assert!(!super::matches_dictionary("いまからショーユです",&ng,false,&dictionary));
+        assert!(super::matches_dictionary("へんちん",&serde_json::json!({"kind":"hero","words":[]}),true,&dictionary));
+        assert!(super::matches_dictionary("ちゃくそう",&serde_json::json!({"kind":"hero","words":["蒸着"]}),true,&dictionary));
+        assert!(super::matches_dictionary("ショウニンデス",&serde_json::json!({"kind":"hero","words":["承認"]}),true,&dictionary));
+        assert!(!super::matches_dictionary("へんちん",&serde_json::json!({"kind":"hero","words":["蒸着"]}),true,&dictionary));
+        assert_eq!(dictionary.replace("しょーゆと醤油",true),"しょうゆとしょうゆ");
+    }
+
     #[test]
     fn forbidden_words_use_real_japanese_readings_and_long_vowels() {
         for (word, text) in [("とりにく", "これは鶏肉です"), ("鶏肉", "とりにくです"),

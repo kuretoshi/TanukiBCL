@@ -562,7 +562,7 @@ pub fn render(s: &State) -> String {
  "keybinds"=>{let mut keys=vec!["pushToTalkShortcut","impostorRadioShortcut"];if s.effective_game()["mod"]=="NoS"{keys.push("jackalRadioShortcut");}keys.extend(["muteShortcut","deafenShortcut"]);key_section(s,"settings.keyboard.title",&keys)},
  "overlay"=>key_section(s,"settings.overlay.title",&["enableOverlay","compactOverlay","meetingOverlay","overlayPosition"]),
  "players"=>section(&s.t("settings.players.title"),crate::views::player_controls(s)),
- "advanced"=>format!("{}{}{}{}{}",section(&s.t("settings.advanced.title"),format!("{}{}<div class=setting-row><div><label>{}</label><p class=hint>{}</p></div>{}</div>",key_row(s,"serverURL"),key_row(s,"natFix"),e(&s.t("settings.advanced.voice_server")),e(&text(&s.settings["serverURL"])),button("edit-server","サーバーを追加"))),stone_speech_section(s),section("ボイスストーンの登録辞書",crate::stone_dictionary::render(s)),section("デバッグ",format!("<div class=setting-row><div><label>デバッグ情報</label><p class=hint>ゲーム状態・音声接続・ログを別ウィンドウで表示します。</p></div>{}</div>",button("debug-dialog","デバッグ情報を開く"))),key_section(s,"settings.beta.title",&["mobileHost","hardware_acceleration","echoCancellation","autoGainControl","enableSpatialAudio","noiseSuppression","oldSampleDebug"])),
+ "advanced"=>format!("{}{}{}{}",section(&s.t("settings.advanced.title"),format!("{}{}<div class=setting-row><div><label>{}</label><p class=hint>{}</p></div>{}</div>",key_row(s,"serverURL"),key_row(s,"natFix"),e(&s.t("settings.advanced.voice_server")),e(&text(&s.settings["serverURL"])),button("edit-server","サーバーを追加"))),stone_speech_section(s),section("デバッグ",format!("<div class=setting-row><div><label>デバッグ情報</label><p class=hint>ゲーム状態・音声接続・ログを別ウィンドウで表示します。</p></div>{}</div>",button("debug-dialog","デバッグ情報を開く"))),key_section(s,"settings.beta.title",&["mobileHost","hardware_acceleration","echoCancellation","autoGainControl","enableSpatialAudio","noiseSuppression","oldSampleDebug"])),
  "streaming"=>{let mut html=key_row(s,"hideCode");html.push_str(&key_row(s,"obsOverlay"));if s.settings["obsOverlay"]==true{html.push_str(&format!("<div class=row-content><label>{}</label><input readonly value=\"{}\">{}</div>",e(&s.t("settings.streaming.obs_url")),e(&obs_url(s)),button("copy-obs",&s.t("settings.streaming.copy_url"))));}section(&s.t("settings.streaming.title"),html)},
  "update"=>crate::update::render(s),
  "inquiry"=>crate::views::inquiry(s),_=>String::new()};
@@ -596,10 +596,10 @@ fn stone_speech_section(s: &State) -> String {
         format!("<p class=\"hint speech-model-error\" role=alert>{}</p>", e(&error))
     };
     section("音声認識", format!(
-        "<div class=setting-row><div><label id=shared-speech-label>共有モデルで認識する</label><p class=hint id=shared-speech-help>変身・NGワード・ボイスストーンに使用します。</p></div>\
+        "<div class=setting-row><div><label id=shared-speech-label>共有モデルで認識する</label><p class=hint id=shared-speech-help>変身・NGワード・音声認証・ボイスストーンに使用します。</p></div>\
          <div class=\"setting-control switch-control\"><button type=button class=\"switch shared-speech-switch\" role=switch aria-labelledby=shared-speech-label aria-describedby=shared-speech-help aria-checked={enabled} data-action=stone-local-toggle {disabled}></button></div></div>\
          <div class=\"row-content speech-model-content\">{installed}<p class=hint>{hint}</p>{error}\
-         <div class=speech-model-actions>{download}{refresh}</div>\
+         <div class=speech-model-actions>{download}{refresh}<button type=button data-action=open-speech-dictionary>辞書登録</button></div>\
          <p class=\"hint speech-model-note\">導入後はアプリを再起動してください。タヌキ丼未検出時はモデルを読み込みません。</p></div>",
         disabled = if local["available"] == true { "" } else { "disabled" },
         enabled = if local["enabled"] == true { "true" } else { "false" },

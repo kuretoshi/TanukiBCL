@@ -191,7 +191,7 @@ impl Backend {
     }
     fn window_presence(&self) {
         let windows = self.windows.lock().unwrap();
-        let present = windows.contains("settings") || windows.contains("debug");
+        let present = windows.contains("settings") || windows.contains("debug") || windows.contains("speech-dictionary");
         self.emit(
             "main",
             "SETTINGS_NOTIFY_WINDOW_PRESENCE",
@@ -268,8 +268,8 @@ impl Backend {
                 )));
             }
             "VOICE_STONE_LOCAL_STATUS" if matches!(target,"main"|"settings") => return Ok(self.local_speech.refresh_status()),
-            "VOICE_STONE_DICTIONARY_GET" if matches!(target,"main"|"settings") => {let state=self.state.lock().unwrap().clone();let room=self.addon_link.lock().unwrap().current().map(|p|p["stoneDictionary"].clone()).unwrap_or(Value::Null);return stone_dictionary::view(&state,&room);},
-            "VOICE_STONE_DICTIONARY_SET" if matches!(target,"main"|"settings") => return stone_dictionary::save_for(&self.state.lock().unwrap(),&get(0)),
+            "VOICE_STONE_DICTIONARY_GET" if matches!(target,"main"|"settings"|"speech-dictionary") => {let state=self.state.lock().unwrap().clone();let room=self.addon_link.lock().unwrap().current().map(|p|p["stoneDictionary"].clone()).unwrap_or(Value::Null);return stone_dictionary::view(&state,&room);},
+            "VOICE_STONE_DICTIONARY_SET" if matches!(target,"main"|"settings"|"speech-dictionary") => return stone_dictionary::save_for(&self.state.lock().unwrap(),&get(0)),
             "VOICE_STONE_LOCAL_SET" if matches!(target,"main"|"settings") => return Ok(json!(self.local_speech.save(&get(0)))),
             "HERO_SPEECH_LOCAL_TRANSCRIBE" => {
                 if target!="main" || !self.local_speech.enabled(){return Ok(json!(false));}
@@ -287,11 +287,13 @@ impl Backend {
                 let Some(text)=result? else{return Ok(json!(false));};
                 let state=self.state.lock().unwrap().clone();
                 if !permitted(&state,player)||!self.local_speech.enabled()||mods::addon::now().saturating_sub(at)>5000{return Ok(json!(false));}
+                let room=self.addon_link.lock().unwrap().speech_state();
+                let dictionary=stone_dictionary::Dictionary::from_room(&room["stoneDictionary"]);
                 let mut sent=false;
                 for job in jobs {
                     // Dictionary work must not hold the addon link lock. Recheck
                     // the live session/job after conversion before sending.
-                    if !crate::voice::speech::matches(&text,&job,true) { continue; }
+                    if !crate::voice::speech::matches_dictionary(&text,&job,true,&dictionary) { continue; }
                     let state=self.state.lock().unwrap().clone();
                     if !permitted(&state,player)||!self.local_speech.enabled()||mods::addon::now().saturating_sub(at)>5000 { continue; }
                     let mut link=self.addon_link.lock().unwrap();let live=link.speech_state();
@@ -426,6 +428,7 @@ impl Backend {
             "NOS_VOICE_ROLE_SAMPLE" => {}
             "setAlwaysOnTop" => self.control("alwaysOnTop", "main", get(0))?,
             "enableOverlay" => self.control("overlay", "overlay", get(0))?,
+            "OPEN_SPEECH_DICTIONARY" if matches!(target,"main"|"settings") => self.control("open", "speech-dictionary", Value::Null)?,
             "OPEN_SETTINGS" => self.control("open", "settings", Value::Null)?,
             "OPEN_LOBBYBROWSER" => self.control("open", "lobbies", Value::Null)?,
             "__window_state" => {

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "speech-dictionary",
+  "description": "Speech dictionary editor window and backend events",
+  "windows": ["speech-dictionary"],
+  "permissions": ["core:default", "core:window:allow-start-dragging", "core:window:allow-close"]
+}

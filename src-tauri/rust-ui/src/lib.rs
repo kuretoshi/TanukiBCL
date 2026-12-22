@@ -123,6 +123,7 @@ pub fn start() -> Result<(), JsValue> {
             state.merge_preferences();
         }
         transport::ipc("START_HOOK", vec![]).await?;
+        if state.borrow().view == "speech-dictionary" { stone_dictionary::load(&state).await; }
         render(&state, true);
         if state.borrow().view == "app" {
             transport::ipc("updater:ready", vec![]).await?;
@@ -146,7 +147,7 @@ pub fn start() -> Result<(), JsValue> {
                 }
                 Err(error) => state.borrow_mut().error = error,
             }
-            let dictionary_open = { let s=state.borrow();s.category=="advanced" && !s.busy && s.form["stoneDictionaryEditing"].is_null() && s.form["stoneDictionaryWord"].as_str().is_none_or(str::is_empty) };
+            let dictionary_open = { let s=state.borrow();s.view=="speech-dictionary" && !s.busy && s.form["stoneDictionaryEditing"].is_null() && s.form["stoneDictionaryWord"].as_str().is_none_or(str::is_empty) && s.form["stoneDictionaryReadings"].as_str().is_none_or(str::is_empty) };
             if dictionary_open { stone_dictionary::load(&state).await; }
             if state.borrow().view == "debug"
                 && (state.borrow().form["debugTab"] == "logs"

@@ -24,6 +24,9 @@ if (typeof window !== 'undefined' && window.location) {
 		case 'player-history':
 			void import('./views/PlayerHistoryWindow');
 			break;
+		case 'speech-dictionary':
+			void import('./views/SpeechDictionaryWindow');
+			break;
 		case 'settings':
 			void import('./views/SettingsWindow');
 			break;

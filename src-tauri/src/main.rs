@@ -57,6 +57,7 @@ fn open_window(app: &AppHandle, label: &str) -> tauri::Result<()> {
     let (view, title, width, height) = match label {
         "main" => ("app", "タヌキのベタクル Tauri β", 280.0, 390.0),
         "settings" => ("settings", "Tauri β 設定", 750.0, 630.0),
+        "speech-dictionary" => ("speech-dictionary", "音声認識の登録辞書", 640.0, 760.0),
         "lobbies" => ("lobbies", "Tauri β ロビー", 900.0, 500.0),
         "debug" => ("debug", "Tauri β デバッグ", 900.0, 650.0),
         "player-history" => ("player-history", "Tauri β プレイヤー履歴", 1100.0, 740.0),
@@ -99,7 +100,7 @@ fn open_window(app: &AppHandle, label: &str) -> tauri::Result<()> {
         })
         .always_on_top(label == "main" && window_settings["alwaysOnTop"] == true)
         .inner_size(width, height)
-        .min_inner_size(if label=="settings"{620.0}else{280.0},if label=="settings"{440.0}else{390.0})
+        .min_inner_size(if label=="settings"{620.0}else if label=="speech-dictionary"{480.0}else{280.0},if label=="settings"{440.0}else if label=="speech-dictionary"{520.0}else{390.0})
         .decorations(label == "player-history" || compact)
         .use_https_scheme(true)
         // Voice-role heartbeats must continue while Among Us has focus.

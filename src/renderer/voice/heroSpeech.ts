@@ -577,7 +577,7 @@ export class HeroSpeech {
 					.catch(() => {});
 			return;
 		}
-		const matched = heardTransformation(text, job.words, final);
+		const matched = heardTransformation(text, job.words, final, this.dictionary);
 		if (!matched) {
 			if (job.kind === 'hero') capture.partialAt = 0;
 			return;

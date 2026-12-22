@@ -3,7 +3,6 @@ import { Box, Button, Typography } from '@mui/material';
 import { ipcRenderer, shell } from '../../lib/electron-bridge';
 import { SettingsSection, SwitchRow } from '../SettingsControls';
 import { speechSetupDownloadUrl, type SharedSpeechStatus } from '../../../common/SharedSpeechSetup';
-import VoiceStoneDictionarySettings from './VoiceStoneDictionarySettings';
 export default function VoiceStoneSpeechSettings(): React.ReactElement {
 	const [local, setLocal] = React.useState<SharedSpeechStatus>();
 	const [error, setError] = React.useState('');
@@ -27,7 +26,7 @@ export default function VoiceStoneSpeechSettings(): React.ReactElement {
 			<SettingsSection title="音声認識">
 				<SwitchRow
 					label="共有モデルで認識する"
-					description="変身・NGワード・ボイスストーンに使用します。"
+					description="変身・NGワード・音声認証・ボイスストーンに使用します。"
 					checked={local?.enabled ?? false}
 					disabled={!local?.available}
 					onChange={async (enabled) => {
@@ -79,6 +78,16 @@ export default function VoiceStoneSpeechSettings(): React.ReactElement {
 								{local?.runtimeInstalled ? '共有モデルをダウンロード' : 'Visual C++の公式ダウンロードページ'}
 							</Button>
 						)}
+						<Button
+							variant="outlined"
+							onClick={() =>
+								void ipcRenderer
+									.invoke('OPEN_SPEECH_DICTIONARY')
+									.catch(() => setError('辞書登録ウィンドウを開けませんでした。'))
+							}
+						>
+							辞書登録
+						</Button>
 						<Button variant="outlined" color="inherit" onClick={() => void refresh()}>
 							再確認
 						</Button>
@@ -88,7 +97,6 @@ export default function VoiceStoneSpeechSettings(): React.ReactElement {
 					</Typography>
 				</Box>
 			</SettingsSection>
-			<VoiceStoneDictionarySettings />
 		</>
 	);
 }

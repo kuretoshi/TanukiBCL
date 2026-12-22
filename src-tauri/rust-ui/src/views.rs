@@ -653,6 +653,7 @@ pub(crate) fn seen_at(value: &Value) -> String {
 pub fn body(s: &State) -> String {
     match s.view.as_str() {
         "settings" => crate::settings::render(s),
+        "speech-dictionary" => format!("<main class=dictionary-panel data-scroll-key=speech-dictionary>{}</main>",crate::stone_dictionary::render(s)),
         "lobbies" => lobbies(s),
         "debug" => debug(s),
         "player-history" => format!("<main class=history-panel data-scroll-key=history-panel><h2>過去に同じロビーで確認したプレイヤー</h2><p class=hint>初回・最終日時は、アプリが同じロビーで確認した時刻です。日付検索は最終確認日を対象にします。</p>{}</main>", bans(s, true)),

@@ -110,7 +110,7 @@ export function registerHeroSpeechBridge(
 			liveHandled.has(identity(job))
 		)
 			return false;
-		if (!(await matchForbiddenSpeech(text, job.words))) return false;
+		if (!(await matchForbiddenSpeech(text, job.words, roomStoneDictionary(d.stoneDictionary)))) return false;
 		const live = descriptor();
 		if (
 			!live ||
@@ -294,7 +294,7 @@ export function registerHeroSpeechBridge(
 					if (
 						liveHandled.has(key) ||
 						!live.players.some((p) => sameJob(job, p)) ||
-						!heardTransformation(text, job.words, true)
+						!heardTransformation(text, job.words, true, roomStoneDictionary(live.stoneDictionary))
 					)
 						continue;
 					liveHandled.add(key);

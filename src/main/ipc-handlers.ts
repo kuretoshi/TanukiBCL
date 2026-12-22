@@ -169,7 +169,9 @@ async function submitInquiry(inquiry: InquiryPayload) {
 }
 
 function settingsWindowsOpen(): boolean {
-	return [global.settingsWindow, global.debugWindow].some((window) => window && !window.isDestroyed());
+	return [global.settingsWindow, global.debugWindow, global.speechDictionaryWindow].some(
+		(window) => window && !window.isDestroyed()
+	);
 }
 
 export function notifySettingsWindowPresence(): void {

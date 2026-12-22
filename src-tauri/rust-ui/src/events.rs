@@ -293,7 +293,6 @@ pub async fn action(
         "category" => {
             if argument == "advanced" {
                 let local=t::ipc("VOICE_STONE_LOCAL_STATUS",vec![]).await?;app.borrow_mut().result["localSpeech"]=local;
-                crate::stone_dictionary::load(&app).await;
             }
             app.borrow_mut().category = argument;
             crate::render(&app, true);
@@ -564,6 +563,7 @@ pub async fn action(
                 crate::render(&app, true);
             }
         }
+        "open-speech-dictionary" => { t::ipc("OPEN_SPEECH_DICTIONARY",vec![]).await?; }
         "stone-dictionary-add" | "stone-dictionary-edit" | "stone-dictionary-remove" | "stone-dictionary-reload" | "stone-dictionary-cancel" => {
             crate::stone_dictionary::action(&app,&name,&argument).await?;
             crate::render(&app,true);

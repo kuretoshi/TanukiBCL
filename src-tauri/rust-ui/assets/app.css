@@ -112,3 +112,5 @@ select option,select optgroup{background-color:#29252e;color:#fff}
 .stone-dictionary-entry{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #514957}
 .stone-dictionary-entry>div:first-child{min-width:0;overflow-wrap:anywhere}
 .stone-dictionary-entry>div:last-child{display:flex;gap:6px;flex-shrink:0}
+
+.dictionary-panel{box-sizing:border-box;height:100%;padding:16px;overflow:auto;}

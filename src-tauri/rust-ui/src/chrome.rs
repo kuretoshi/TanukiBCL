@@ -29,6 +29,7 @@ pub fn header(s: &State) -> String {
         "settings" => (s.t("settings.title"), "Settings"),
         "lobbies" => (s.t("buttons.public_lobby"), "Groups"),
         "debug" => ("デバッグ情報".into(), "Science"),
+        "speech-dictionary" => ("音声認識の登録辞書".into(), "Settings"),
         _ => ("プレイヤー履歴".into(), "Person"),
     };
     format!(

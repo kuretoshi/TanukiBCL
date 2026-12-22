@@ -64,11 +64,11 @@ impl Dictionary {
 
     pub fn select(&self, text: &str, maximum: usize) -> Selection {
         if text.encode_utf16().count() > 4096 { return Selection::NotFound; }
-        let text = spelling(text);
+        let text = speech_key(text);
         let mut best: Option<(usize, usize, &str)> = None;
         for entry in &self.entries {
             for alias in std::iter::once(&entry.word).chain(entry.readings.iter()) {
-                let needle = spelling(alias);
+                let needle = speech_key(alias);
                 let Some(position) = text.find(&needle) else { continue; };
                 let length = needle.chars().count();
                 if best.is_none_or(|(at, len, _)| position < at || position == at && length > len) {
@@ -166,5 +166,35 @@ impl Dictionary {
     pub fn from_room(value: &Value) -> Self {
         if value["ready"] != true || !valid_room(value) { return Self::default(); }
         Self::parse(&serde_json::to_vec(&serde_json::json!({"schema":value["schema"],"entries":value["entries"]})).unwrap_or_default()).unwrap_or_default()
+    }
+}
+
+fn speech_key(text: &str) -> String {
+    spelling(text).chars().map(|c| if ('ァ'..='ヶ').contains(&c) { char::from_u32(c as u32 - 0x60).unwrap() } else { c }).collect()
+}
+impl Dictionary {
+    /// One left-to-right resolution pass; replacements never feed back into the dictionary.
+    pub fn replace(&self,text:&str,reading:bool)->String {
+        if text.encode_utf16().count()>4096{return String::new();}
+        let input=speech_key(text);
+        let mut choices=Vec::new();
+        for entry in &self.entries {
+            let to=speech_key(if reading {entry.readings.first().unwrap_or(&entry.word)}else{&entry.word});
+            for alias in std::iter::once(&entry.word).chain(entry.readings.iter()) {
+                let from=speech_key(alias); if !from.is_empty(){choices.push((from,to.clone()));}
+            }
+        }
+        choices.sort_by_key(|(from,_)| std::cmp::Reverse(from.len()));
+        let mut first:std::collections::HashMap<char,Vec<(String,String)>>=std::collections::HashMap::new();
+        for choice in choices {first.entry(choice.0.chars().next().unwrap()).or_default().push(choice);}
+        let(mut offset,mut length)=(0,0);let mut output=String::new();
+        while offset<input.len(){
+            let c=input[offset..].chars().next().unwrap();
+            let found=first.get(&c).and_then(|options|options.iter().find(|(from,_)|input[offset..].starts_with(from)));
+            if let Some((from,to))=found{output.push_str(to);offset+=from.len();length+=to.encode_utf16().count();}
+            else{output.push(c);offset+=c.len_utf8();length+=c.len_utf16();}
+            if length>4096{return String::new();}
+        }
+        output
     }
 }
