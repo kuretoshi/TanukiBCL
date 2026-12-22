@@ -13,6 +13,7 @@ mod reader_startup;
 mod services;
 mod settings;
 pub(crate) mod updater;
+pub(crate) mod stone_dictionary;
 
 use base64::Engine;
 use reqwest::blocking::Client;
@@ -267,6 +268,8 @@ impl Backend {
                 )));
             }
             "VOICE_STONE_LOCAL_STATUS" if matches!(target,"main"|"settings") => return Ok(self.local_speech.refresh_status()),
+            "VOICE_STONE_DICTIONARY_GET" if matches!(target,"main"|"settings") => {let state=self.state.lock().unwrap().clone();let room=self.addon_link.lock().unwrap().current().map(|p|p["stoneDictionary"].clone()).unwrap_or(Value::Null);return stone_dictionary::view(&state,&room);},
+            "VOICE_STONE_DICTIONARY_SET" if matches!(target,"main"|"settings") => return stone_dictionary::save_for(&self.state.lock().unwrap(),&get(0)),
             "VOICE_STONE_LOCAL_SET" if matches!(target,"main"|"settings") => return Ok(json!(self.local_speech.save(&get(0)))),
             "HERO_SPEECH_LOCAL_TRANSCRIBE" => {
                 if target!="main" || !self.local_speech.enabled(){return Ok(json!(false));}
@@ -310,7 +313,7 @@ impl Backend {
                 if speech["session"]!=session || job.is_none(){return Ok(json!(false));}
                 let raw=get(3);let Some(array)=raw.as_array().filter(|a|a.len()<=320044)else{return Ok(json!(false));};
                 let Some(bytes):Option<Vec<u8>>=array.iter().map(|v|v.as_u64().filter(|n|*n<=255).map(|n|n as u8)).collect()else{return Ok(json!(false));};
-                let word=self.local_speech.transcribe(&bytes,job.unwrap()["maxCharacters"].as_u64().unwrap_or(0)as usize)?;
+                let word=self.local_speech.transcribe_dictionary(&bytes,job.unwrap()["maxCharacters"].as_u64().unwrap_or(0)as usize,&stone_dictionary::Dictionary::from_room(&speech["stoneDictionary"]))?;
                 let state=self.state.lock().unwrap().clone();
                 if !self.local_speech.enabled(){return Ok(json!(false));}
                 return Ok(json!(word.is_some_and(|word|self.addon_link.lock().unwrap().speech_command(&state,"word",session,player,request,"stone",&word))));

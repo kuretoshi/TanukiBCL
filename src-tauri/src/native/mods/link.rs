@@ -57,6 +57,7 @@ pub fn profile_valid(v: &Value, pid: u32, session: &str, previous: u64, t: u64) 
         && v["localPlayer"].as_u64().is_some_and(|n| n <= 255)
         && v["host"].is_boolean()
         && channels(&v["channels"], t)
+        && (v.get("stoneDictionary").is_none() || super::super::stone_dictionary::matching::valid_room(&v["stoneDictionary"]))
 }
 pub struct Link {
     pid: u32,
@@ -337,7 +338,7 @@ impl Link {
         } else {
             Value::Null
         };
-        self.speech = descriptor(&format!("hero-speech-{}.json", self.pid), 32768)
+        self.speech = descriptor(&format!("hero-speech-{}.json", self.pid), 65536)
             .filter(|v| speech_descriptor(v, self.pid, t))
             .unwrap_or(Value::Null);
         if self.discovery_nonce.is_empty() {
@@ -459,10 +460,10 @@ impl Link {
         if !matches!(self.phase.as_str(), "tasks" | "meeting") {
             return Value::Null;
         }
-        let (session, players) = if let Some(p) = self.current() {
-            (p["session"].clone(), p["channels"]["speech"].clone())
+        let (session, players, dictionary) = if let Some(p) = self.current() {
+            (p["session"].clone(), p["channels"]["speech"].clone(), p["stoneDictionary"].clone())
         } else if speech_descriptor(&self.speech, self.pid, now()) {
-            (self.speech["token"].clone(), self.speech["players"].clone())
+            (self.speech["token"].clone(), self.speech["players"].clone(), self.speech["stoneDictionary"].clone())
         } else {
             return Value::Null;
         };
@@ -476,7 +477,7 @@ impl Link {
         if players.is_empty() {
             Value::Null
         } else {
-            json!({"pid":self.pid,"session":session,"players":players})
+            json!({"pid":self.pid,"session":session,"players":players,"stoneDictionary":dictionary})
         }
     }
     pub fn speech_command(
@@ -604,7 +605,8 @@ fn voice_descriptor(v: &Value, pid: u32, player: u64) -> bool {
         )
 }
 fn speech_descriptor(v: &Value, pid: u32, t: u64) -> bool {
-    v["protocol"] == 2
+    (v.get("stoneDictionary").is_none() || super::super::stone_dictionary::matching::valid_room(&v["stoneDictionary"]))
+        && v["protocol"] == 2
         && v["pid"] == pid
         && port(v).is_some()
         && token(&v["token"])

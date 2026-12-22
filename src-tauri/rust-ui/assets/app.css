@@ -104,3 +104,11 @@ select option,select optgroup{background-color:#29252e;color:#fff}
 .overlay-surface .badge{left:50%;top:50%;right:auto;bottom:auto;transform:translate(-50%,-50%);background:#ea3c2a;border:2px solid #690a00;border-radius:50%;padding:2px;display:flex}
 .overlay-surface .badge:empty{display:none}
 .overlay-surface .playername small{color:white;font-size:smaller}
+/* Keep the registered-word editor in the existing settings column. */
+.stone-dictionary-content{padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.stone-dictionary-content .outlined-field{width:100%}
+.stone-dictionary-content textarea{min-height:76px;resize:vertical}
+.stone-dictionary-list{max-height:320px;overflow-y:auto}
+.stone-dictionary-entry{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #514957}
+.stone-dictionary-entry>div:first-child{min-width:0;overflow-wrap:anywhere}
+.stone-dictionary-entry>div:last-child{display:flex;gap:6px;flex-shrink:0}

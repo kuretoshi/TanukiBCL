@@ -293,6 +293,7 @@ pub async fn action(
         "category" => {
             if argument == "advanced" {
                 let local=t::ipc("VOICE_STONE_LOCAL_STATUS",vec![]).await?;app.borrow_mut().result["localSpeech"]=local;
+                crate::stone_dictionary::load(&app).await;
             }
             app.borrow_mut().category = argument;
             crate::render(&app, true);
@@ -562,6 +563,10 @@ pub async fn action(
                 app.borrow_mut().form["platformPath"] = path;
                 crate::render(&app, true);
             }
+        }
+        "stone-dictionary-add" | "stone-dictionary-edit" | "stone-dictionary-remove" | "stone-dictionary-reload" | "stone-dictionary-cancel" => {
+            crate::stone_dictionary::action(&app,&name,&argument).await?;
+            crate::render(&app,true);
         }
         "stone-local-refresh" | "stone-speech-download" => {
             let status = t::ipc("VOICE_STONE_LOCAL_STATUS", vec![]).await?;
@@ -944,6 +949,9 @@ pub fn bind_all(app: App) -> Result<(), JsValue> {
             "history-next",
             "check-updates",
             "start-update",
+            "stone-dictionary-add",
+            "stone-dictionary-remove",
+            "stone-dictionary-reload",
         ]
         .contains(&name.as_str());
         if guarded {

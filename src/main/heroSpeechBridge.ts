@@ -1,3 +1,4 @@
+import { validRoomStoneDictionary, roomStoneDictionary, type VoiceStoneRoomDictionary } from '../common/VoiceStoneDictionary';
 import { nosAddonLink } from './nosAddonLink';
 import { localSpeechStatus, localStoneWorker } from './localStoneSpeech';
 import { validStoneWav } from './voiceStoneAudio';
@@ -12,6 +13,7 @@ import { matchForbiddenSpeech } from './japaneseReading';
 import { hasTanukiAddon } from '../common/tanukiAddon';
 import { validStoneWord } from '../common/VoiceStoneSpeech';
 interface Descriptor {
+	stoneDictionary?: VoiceStoneRoomDictionary;
 	unified?: boolean;
 	protocol: 2;
 	pid: number;
@@ -24,6 +26,7 @@ export function validHeroSpeechDescriptor(value: unknown, pid: number, now: numb
 	if (!value || typeof value !== 'object') return false;
 	const d = value as Descriptor;
 	if (
+		(d.stoneDictionary !== undefined && !validRoomStoneDictionary(d.stoneDictionary)) ||
 		d.protocol !== 2 ||
 		d.pid !== pid ||
 		!Number.isInteger(d.port) ||
@@ -168,12 +171,13 @@ export function registerHeroSpeechBridge(
 						updated: profile.unixMs,
 						players,
 						unified: true,
+						stoneDictionary: profile.stoneDictionary,
 					}
 				: undefined;
 		}
 		try {
 			const path = join(process.env.LOCALAPPDATA, 'TanukiBCL', 'NoS', `hero-speech-${pid}.json`);
-			if (statSync(path).size > 32768) return;
+			if (statSync(path).size > 65536) return;
 			const data: unknown = JSON.parse(readFileSync(path, 'utf8'));
 			if (validHeroSpeechDescriptor(data, pid, Date.now())) return data;
 		} catch {
@@ -205,7 +209,7 @@ export function registerHeroSpeechBridge(
 			}
 		}
 		return d
-			? { pid: d.pid, session: d.token, players: d.players, localNeuralConfigured: localSpeechStatus().enabled }
+			? { pid: d.pid, session: d.token, players: d.players, stoneDictionary: d.stoneDictionary, localNeuralConfigured: localSpeechStatus().enabled }
 			: null;
 	});
 	ipc.on('NOS_HERO_SPEECH_STOP', (event) => {
@@ -339,7 +343,7 @@ export function registerHeroSpeechBridge(
 			localPending.set(id, controller);
 			const timer = setTimeout(() => controller.abort(), Math.min(18000, job.expires - Date.now()));
 			try {
-				const result = await localStoneWorker.transcribeStone(bytes, job.maxCharacters!, controller.signal);
+				const result = await localStoneWorker.transcribeStone(bytes, job.maxCharacters!, controller.signal, roomStoneDictionary(d.stoneDictionary));
 				const live = descriptor();
 				if (
 					!result ||

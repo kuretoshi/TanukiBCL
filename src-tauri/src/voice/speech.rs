@@ -160,6 +160,7 @@ pub fn matches(text: &str, job: &Value, final_result: bool) -> bool {
 }
 #[derive(Clone, Default)]
 struct Config {
+    dictionary: crate::native::stone_dictionary::Dictionary,
     local_neural: bool,
     session: String,
     inputs: HashMap<String, (u64, Vec<Value>)>,
@@ -205,6 +206,7 @@ impl Speech {
         let mut config = Config {
             session: state["session"].as_str().unwrap_or("").into(),
             local_neural: state["localNeuralConfigured"]==true,
+            dictionary: crate::native::stone_dictionary::Dictionary::from_room(&state["stoneDictionary"]),
             ..Default::default()
         };
         for (key,id) in inputs {
@@ -621,11 +623,15 @@ fn run(
                         continue;
                     }
                     let word = if j["kind"] == "stone" {
-                        recognised_stone_word(
-                            &value["result"],
-                            final_result,
-                            j["maxCharacters"].as_u64().unwrap_or(0) as usize,
-                        )
+                        let maximum=j["maxCharacters"].as_u64().unwrap_or(0) as usize;
+                        let selected=if final_result {
+                            c.dictionary.select_tokens(&value["result"],true,maximum)
+                        }else{crate::native::stone_dictionary::Selection::NotFound};
+                        match selected {
+                            crate::native::stone_dictionary::Selection::Accepted(word)=>Some(word),
+                            crate::native::stone_dictionary::Selection::NotFound=>recognised_stone_word(&value["result"],final_result,maximum),
+                            _=>None,
+                        }
                     } else {
                         None
                     };

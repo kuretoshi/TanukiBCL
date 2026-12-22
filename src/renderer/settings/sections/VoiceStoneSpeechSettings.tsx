@@ -3,6 +3,7 @@ import { Box, Button, Typography } from '@mui/material';
 import { ipcRenderer, shell } from '../../lib/electron-bridge';
 import { SettingsSection, SwitchRow } from '../SettingsControls';
 import { speechSetupDownloadUrl, type SharedSpeechStatus } from '../../../common/SharedSpeechSetup';
+import VoiceStoneDictionarySettings from './VoiceStoneDictionarySettings';
 export default function VoiceStoneSpeechSettings(): React.ReactElement {
 	const [local, setLocal] = React.useState<SharedSpeechStatus>();
 	const [error, setError] = React.useState('');
@@ -22,6 +23,7 @@ export default function VoiceStoneSpeechSettings(): React.ReactElement {
 		void refresh();
 	}, [refresh]);
 	return (
+		<>
 		<SettingsSection title="音声認識">
 			<SwitchRow
 				label="共有モデルで認識する"
@@ -86,5 +88,7 @@ export default function VoiceStoneSpeechSettings(): React.ReactElement {
 				</Typography>
 			</Box>
 		</SettingsSection>
+		<VoiceStoneDictionarySettings />
+		</>
 	);
 }

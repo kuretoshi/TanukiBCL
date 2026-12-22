@@ -11,6 +11,7 @@ import { GameState, type AmongUsState } from '../../common/AmongUsState';
 import { hasTanukiAddon } from '../../common/tanukiAddon';
 import { ipcRenderer } from '../lib/electron-bridge';
 import { recognisedStoneWord } from '../../common/VoiceStoneSpeech';
+import { roomStoneDictionary, registeredStoneTokens, type VoiceStoneDictionary } from '../../common/VoiceStoneDictionary';
 import { voiceStoneRecognition } from './voiceStoneRecognition';
 
 type Message = { result?: { text?: string; partial?: string; result?: unknown } };
@@ -104,6 +105,7 @@ export class HeroSpeech {
 	private localStoneVisible = false;
 	private lobby = '';
 	private state?: HeroSpeechState;
+	private dictionary: VoiceStoneDictionary = { schema: 1, entries: [] };
 	private retryAt = 0;
 	private timer?: ReturnType<typeof setInterval>;
 	constructor(private context: AudioContext) {}
@@ -200,6 +202,7 @@ export class HeroSpeech {
 			(p) =>
 				p.recognizer !== 'local-neural' && !(state.localNeuralConfigured && (p.kind !== 'stone' || p.request === 0))
 		);
+		this.dictionary = roomStoneDictionary(state.stoneDictionary);
 		const localStone =
 			this.localStoneVisible &&
 			this.inputs.get('local')?.allowed() &&
@@ -542,7 +545,8 @@ export class HeroSpeech {
 	private acceptJob(capture: Capture, job: HeroSpeechPlayer, text: unknown, final: boolean, tokens?: unknown): void {
 		if (job.expires <= Date.now() || this.handled.has(this.jobKey(job))) return;
 		if (job.kind === 'stone') {
-			const word = recognisedStoneWord(tokens, final, job.maxCharacters);
+			const registered = registeredStoneTokens(tokens, final, job.maxCharacters, this.dictionary);
+			const word = registered.matched ? registered.word : recognisedStoneWord(tokens, final, job.maxCharacters);
 			if (final && this.localStoneVisible && job.playerId === this.local)
 				voiceStoneRecognition.result(
 					capture.session,
@@ -601,6 +605,7 @@ export class HeroSpeech {
 		for (const id of this.recordings.keys()) this.stopRecording(id);
 		for (const player of this.captures.keys()) this.stop(player);
 		this.state = undefined;
+		this.dictionary = { schema: 1, entries: [] };
 		this.handled.clear();
 	}
 	dispose(): void {

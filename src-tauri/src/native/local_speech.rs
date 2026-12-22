@@ -84,6 +84,7 @@ impl Worker {
         deadline: Instant,
         active: &AtomicBool,
         text: bool,
+        dictionary: &super::stone_dictionary::Dictionary,
     ) -> Result<Option<String>, String> {
         use base64::Engine;
         self.used = Instant::now();
@@ -115,6 +116,11 @@ impl Worker {
         }
         if text {
             return Ok(result["text"].as_str().filter(|t| t.encode_utf16().count() <= 4096).map(str::to_owned));
+        }
+        match dictionary.select(result["text"].as_str().unwrap_or(""),maximum){
+            super::stone_dictionary::Selection::Accepted(word)=>return Ok(Some(word)),
+            super::stone_dictionary::Selection::OverLimit|super::stone_dictionary::Selection::Uncertain=>return Ok(None),
+            super::stone_dictionary::Selection::NotFound=>{},
         }
         Ok(result["word"]
             .as_str()
@@ -174,12 +180,15 @@ impl LocalSpeech {
         .is_ok()
     }
     pub fn transcribe(&self, wav: &[u8], maximum: usize) -> Result<Option<String>, String> {
-        self.transcribe_mode(wav, maximum, false)
+        self.transcribe_mode(wav, maximum, false, &super::stone_dictionary::Dictionary::default())
     }
     pub fn transcribe_text(&self, wav: &[u8]) -> Result<Option<String>, String> {
-        self.transcribe_mode(wav, 12, true)
+        self.transcribe_mode(wav, 12, true, &super::stone_dictionary::Dictionary::default())
     }
-    fn transcribe_mode(&self, wav: &[u8], maximum: usize, text: bool) -> Result<Option<String>, String> {
+    pub fn transcribe_dictionary(&self,wav:&[u8],maximum:usize,dictionary:&super::stone_dictionary::Dictionary)->Result<Option<String>,String>{
+        self.transcribe_mode(wav,maximum,false,dictionary)
+    }
+    fn transcribe_mode(&self, wav: &[u8], maximum: usize, text: bool, dictionary:&super::stone_dictionary::Dictionary) -> Result<Option<String>, String> {
         if !self.active.load(Ordering::Acquire)
             || !self.enabled()
             || !super::speech_audio::valid_wav(wav)
@@ -225,7 +234,7 @@ impl LocalSpeech {
         let result = worker
             .as_mut()
             .unwrap()
-            .transcribe(wav, maximum, deadline, &self.active, text);
+            .transcribe(wav, maximum, deadline, &self.active, text, dictionary);
         if result.is_err() {
             *worker = None;
         }

@@ -19,6 +19,7 @@ mod scroll;
 mod parity_tests;
 mod settings;
 mod state;
+mod stone_dictionary;
 mod transport;
 mod update;
 mod views;
@@ -145,6 +146,8 @@ pub fn start() -> Result<(), JsValue> {
                 }
                 Err(error) => state.borrow_mut().error = error,
             }
+            let dictionary_open = { let s=state.borrow();s.category=="advanced" && !s.busy && s.form["stoneDictionaryEditing"].is_null() && s.form["stoneDictionaryWord"].as_str().is_none_or(str::is_empty) };
+            if dictionary_open { stone_dictionary::load(&state).await; }
             if state.borrow().view == "debug"
                 && (state.borrow().form["debugTab"] == "logs"
                     || state.borrow().form["debugSections"]["logs"] == true)
