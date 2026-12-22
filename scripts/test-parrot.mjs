@@ -11,7 +11,14 @@ const mobile = resolve(process.argv[2] ?? 'C:/Users/tamo-/TanukiBCL-mobile-hero-
 const directory = await mkdtemp(join(tmpdir(), 'tanuki-parrot-'));
 let moduleId = 0;
 async function load(entry) {
-	const result = await build({ entryPoints: [entry], bundle: true, platform: 'node', format: 'esm', write: false });
+	const result = await build({
+		entryPoints: [entry],
+		bundle: true,
+		platform: 'node',
+		format: 'esm',
+		write: false,
+		nodePaths: [resolve('node_modules')],
+	});
 	const file = join(directory, `${moduleId++}.mjs`);
 	await writeFile(file, result.outputFiles[0].contents);
 	return import(pathToFileURL(file));
@@ -132,7 +139,15 @@ async function exercise(entry, web, seconds = 1.5) {
 	const recorder = createParrotRecording(ctx, output, web ? undefined : (...args) => requests.push(args));
 	const me = { id: 1, isLocal: true, clientId: 10, x: 12, y: -15, isDead: false };
 	const speaker = { id: 2, clientId: 11, x: 12, y: -15, isDead: false };
-	const state = { mod: 'NoS', gameState: 1, map: 5, closedDoors: [], players: [me, speaker], isHost: true };
+	const state = {
+		mod: 'NoS',
+		nosAddonIds: ['tanuki.bcl.roles'],
+		gameState: 1,
+		map: 5,
+		closedDoors: [],
+		players: [me, speaker],
+		isHost: true,
+	};
 	let row = {
 		ownerId: 1,
 		birdId: 1,
@@ -164,7 +179,7 @@ async function exercise(entry, web, seconds = 1.5) {
 	update();
 	assert.equal(ctx.plays.length, 1);
 	const first = ctx.plays[0];
-	assert.equal(first.buffer.length, seconds * 16000, 'configured duration determines mono PCM size');
+	assert.equal(first.buffer.length, seconds * ctx.sampleRate, 'configured duration determines mono PCM size');
 	assert(first.buffer.getChannelData(0).at(-100) > 0.24, 'recording fills the configured duration through the end');
 	assert(
 		first.buffer.getChannelData(0).some((v) => v > 0.24),
@@ -228,7 +243,15 @@ async function exerciseClone(entry) {
 	const recorder = createParrotRecording(ctx, new Node(), (...args) => requests.push(args));
 	const owner = { id: 1, clientId: 10, x: 12, y: -15, isDead: false };
 	const me = { id: 2, isLocal: true, clientId: 11, x: 30, y: -15, isDead: false };
-	const state = { mod: 'NoS', gameState: 1, map: 5, closedDoors: [], players: [owner, me], isHost: true };
+	const state = {
+		mod: 'NoS',
+		nosAddonIds: ['tanuki.bcl.roles'],
+		gameState: 1,
+		map: 5,
+		closedDoors: [],
+		players: [owner, me],
+		isHost: true,
+	};
 	let now = 100000;
 	let row = {
 		mode: 'clone',
@@ -258,7 +281,7 @@ async function exerciseClone(entry) {
 	row = { ...row, clips: [1], playId: 1, playClip: 1, playStarted: now };
 	update();
 	const first = ctx.plays.at(-1);
-	assert.equal(first.buffer.length, 160000, 'clone captures ten seconds of mono 16kHz PCM');
+	assert.equal(first.buffer.length, 10 * ctx.sampleRate, 'clone captures ten seconds of native-rate mono PCM');
 	assert(first.buffer.getChannelData(0).at(-100) > 0.24, 'recording fills the whole ten seconds');
 	assert.equal(first.loop, true, 'native audio source loops without new RPCs or buffers');
 	assert.equal(first.connections[0].gain.value, 0, 'outside listener starts with silent ongoing loop');
@@ -333,7 +356,79 @@ async function exerciseClone(entry) {
 	recorder.disconnect();
 	console.log(`PASS clone ten-second PCM, looping, moving position, volume, resume, overwrite and cleanup: ${entry}`);
 }
+
+async function exerciseCaptureFidelity(entry, sampleRate) {
+	const { createParrotRecording } = await load(entry);
+	const ctx = new Context();
+	ctx.sampleRate = sampleRate;
+	const recorder = createParrotRecording(ctx, new Node());
+	const me = { id: 1, clientId: 10, isLocal: true, x: 12, y: -15, isDead: false };
+	const state = {
+		mod: 'NoS',
+		nosAddonIds: ['tanuki.bcl.roles'],
+		gameState: 1,
+		map: 5,
+		closedDoors: [],
+		players: [me],
+		isHost: true,
+	};
+	let now = 100000;
+	let row = {
+		mode: 'clone',
+		ownerId: 1,
+		birdId: 1000001,
+		sourceId: 1,
+		x: 12,
+		y: -15,
+		range: 4,
+		seconds: 10,
+		recordId: 1,
+		started: now,
+		clips: [],
+		playId: 0,
+		playClip: 0,
+		playStarted: 0,
+	};
+	recorder.update([row], state, me, 1, now);
+	recorder.setInput('owner', new Node(), 1, () => true);
+	const block = 2048,
+		frequency = 5300;
+	for (let offset = 0, b = 0; offset < sampleRate * 10; offset += block, b++) {
+		const data = Float32Array.from(
+			{ length: block },
+			(_, i) => 0.5 * Math.sin((2 * Math.PI * frequency * (offset + i)) / sampleRate)
+		);
+		const audioEnd = 1 + (offset + block) / sampleRate;
+		// Callback delivery jitters, while the audio thread itself remains continuous.
+		ctx.currentTime = audioEnd + [0, 0.018, 0.004, 0.027, 0.001][b % 5];
+		ctx.processors[0].onaudioprocess({
+			playbackTime: audioEnd,
+			inputBuffer: { sampleRate, getChannelData: () => data },
+		});
+	}
+	now += 10000;
+	row = { ...row, clips: [1], playId: 1, playClip: 1, playStarted: now };
+	recorder.update([row], state, me, 1, now);
+	const buffer = ctx.plays.at(-1).buffer;
+	const data = buffer.getChannelData(0);
+	let error = 0;
+	for (let i = 100; i < data.length - 100; i++) {
+		const expected = 0.5 * Math.sin((2 * Math.PI * frequency * i) / buffer.sampleRate);
+		error += (data[i] - expected) ** 2;
+	}
+	const mse = error / (data.length - 200);
+	assert(mse < 1e-8, `capture preserves waveform under callback jitter; MSE=${mse}`);
+	assert.equal(buffer.sampleRate, sampleRate, 'clone keeps native PCM rate without aliasing/sample holding');
+	assert.equal(data.length, sampleRate * 10, 'ten seconds remain ten seconds at 44.1/48 kHz');
+	recorder.disconnect();
+	console.log(`PASS clone waveform fidelity ${sampleRate}Hz, jittered callbacks, MSE=${mse}: ${entry}`);
+}
+
 try {
+	for (const rate of [44100, 48000]) {
+		await exerciseCaptureFidelity('src/renderer/voice/parrotRecording.ts', rate);
+		await exerciseCaptureFidelity(join(mobile, 'src/app/voice/parrotRecording.ts'), rate);
+	}
 	await exerciseClone('src/renderer/voice/parrotRecording.ts');
 	await exerciseClone(join(mobile, 'src/app/voice/parrotRecording.ts'));
 	for (const seconds of [1.5, 0.5, 3, 5]) {

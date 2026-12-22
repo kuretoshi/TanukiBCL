@@ -1,9 +1,7 @@
 import { AmongUsState, GameState, Player } from '../../common/AmongUsState';
 import { ParrotState, parrotNear, parrotSeconds, parrotsActive, validParrot } from '../../common/ParrotState';
 
-const RATE = 16000,
-	HISTORY = 4800,
-	PRE = 0.15;
+const PRE = 0.15;
 interface Clip {
 	buffer: AudioBuffer;
 	sourceId: number;
@@ -29,6 +27,7 @@ interface Input {
 	allowed: () => boolean;
 	history: Float32Array;
 	end: number;
+	nextTime?: number;
 }
 
 // Capture only raw microphone/peer streams. Playback is never connected to these inputs.
@@ -37,6 +36,10 @@ export function createParrotRecording(
 	destination: AudioNode,
 	request?: (owner: number, bird: number, source: number) => void
 ) {
+	// Keep the native PCM rate: dropping every third sample aliases high voice
+	// frequencies into the audible band and makes otherwise clean input crackle.
+	const RATE = context.sampleRate,
+		HISTORY = Math.ceil(RATE * 0.3);
 	const slots = new Map<string, Slot>(),
 		inputs = new Map<string, Input>(),
 		volumes = new Map<string, number>();
@@ -78,10 +81,10 @@ export function createParrotRecording(
 	}
 	function write(clip: Clip, data: Float32Array, rate: number, at: number) {
 		const target = clip.buffer.getChannelData(0);
-		const first = Math.max(0, Math.ceil((at - clip.start) * RATE));
-		const last = Math.min(target.length, Math.floor((at + data.length / rate - clip.start) * RATE));
+		const first = Math.max(0, Math.round((at - clip.start) * RATE));
+		const last = Math.min(target.length, Math.round((at + data.length / rate - clip.start) * RATE));
 		for (let i = first; i < last; i++)
-			target[i] = data[Math.min(data.length - 1, Math.max(0, Math.floor((clip.start + i / RATE - at) * rate)))];
+			target[i] = data[Math.min(data.length - 1, Math.max(0, Math.round((clip.start + i / RATE - at) * rate)))];
 	}
 	function seed(clip: Clip) {
 		for (const input of inputs.values()) {
@@ -107,18 +110,27 @@ export function createParrotRecording(
 	function record(input: Input, event: AudioProcessingEvent) {
 		if (!tasks || volume <= 0 || !input.allowed()) {
 			input.history.fill(0);
+			input.nextTime = undefined;
 			return;
 		}
 		const data = event.inputBuffer.getChannelData(0),
 			rate = event.inputBuffer.sampleRate || context.sampleRate;
-		const at = context.currentTime - data.length / rate;
+		// playbackTime is the audio-thread clock; currentTime at callback delivery
+		// jitters when the UI is busy. Keep contiguous sample positions through
+		// normal scheduling jitter, but resync after a genuine pause/disconnect.
+		const clockEnd =
+			Number.isFinite(event.playbackTime) && event.playbackTime > 0 ? event.playbackTime : context.currentTime;
+		const clockStart = clockEnd - data.length / rate;
+		const at =
+			input.nextTime !== undefined && Math.abs(clockStart - input.nextTime) < 0.25 ? input.nextTime : clockStart;
+		input.nextTime = at + data.length / rate;
 		let energy = 0;
 		for (const sample of data) energy += sample * sample;
-		const begin = Math.ceil(at * RATE),
-			end = Math.floor(context.currentTime * RATE);
+		const begin = Math.round(at * RATE),
+			end = Math.round(input.nextTime * RATE);
 		for (let i = begin; i < end; i++)
 			input.history[((i % HISTORY) + HISTORY) % HISTORY] =
-				data[Math.min(data.length - 1, Math.floor((i / RATE - at) * rate))];
+				data[Math.min(data.length - 1, Math.max(0, Math.round((i / RATE - at) * rate)))];
 		input.end = end;
 		for (const slot of slots.values()) recordSlot(slot, input, data, rate, at, Math.sqrt(energy / data.length));
 	}
@@ -210,7 +222,7 @@ export function createParrotRecording(
 		const data = slot.playback.buffer.getChannelData(0);
 		const elapsed = Math.max(0, context.currentTime - (slot.playbackStarted ?? context.currentTime));
 		const end = Math.floor(((slot.playbackOffset ?? 0) + elapsed) * RATE);
-		const count = Math.min(1920, Math.floor(elapsed * RATE), data.length);
+		const count = Math.min(Math.round(RATE * 0.12), Math.floor(elapsed * RATE), data.length);
 		let energy = 0;
 		for (let i = 0; i < count; i++) {
 			const sample = data[(((end - 1 - i) % data.length) + data.length) % data.length];
@@ -236,7 +248,10 @@ export function createParrotRecording(
 		setInput(key: string, source: AudioNode, id: number, allowed: () => boolean) {
 			const old = inputs.get(key);
 			if (old?.source === source) {
-				if (old.id !== id) old.history.fill(0);
+				if (old.id !== id) {
+					old.history.fill(0);
+					old.nextTime = undefined;
+				}
 				old.id = id;
 				old.allowed = allowed;
 				return;
@@ -278,13 +293,20 @@ export function createParrotRecording(
 				}
 			for (const entry of valid) updateSlot(entry, now);
 			if (!valid.length) for (const key of Array.from(inputs.keys())) remove(key);
-			if (!tasks) for (const input of inputs.values()) input.history.fill(0);
+			if (!tasks)
+				for (const input of inputs.values()) {
+					input.history.fill(0);
+					input.nextTime = undefined;
+				}
 		},
 		clear() {
 			tasks = false;
 			for (const slot of slots.values()) stop(slot);
 			slots.clear();
-			for (const input of inputs.values()) input.history.fill(0);
+			for (const input of inputs.values()) {
+				input.history.fill(0);
+				input.nextTime = undefined;
+			}
 		},
 		silence() {
 			volume = 0;
