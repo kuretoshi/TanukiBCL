@@ -117,6 +117,7 @@ function actor(text) {
 	controller.disableRemoteVoice = () => {};
 	controller.unwireConnection = () => {};
 	controller.unwireAudio = () => {};
+	controller.publishDeckVoiceState = () => {};
 	controller.emit = () => {};
 	return { controller, state, clients, count };
 }
