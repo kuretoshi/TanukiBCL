@@ -1,6 +1,6 @@
 # タヌキのベタクル Tauri 3.2.77 ベータ1
 
-ホストが登録したボイスストーンの辞書を部屋全員で共有します。「詳細設定」で単語と読み方を登録でき、参加者は閲覧のみです。タヌキ丼β33と併用してください。
+Registered host dictionary entries apply to every speech recognition feature (NG Word, hero transformation, voice authentication and Voice Stone). Open the dedicated word/reading editor from Speech Recognition settings. Use addon beta34 and matching PC 3.2.77; participants receive the room dictionary in read-only mode.
 
 初回導入用exeと、既存Tauri版からのアプリ内更新用ZIPの両方を配布します。[変更内容](release-notes-3.2.77.md)。実マイクでの複数人確認は未実施です。
 # タヌキのベタクル Tauri 3.2.75 ベータ2
