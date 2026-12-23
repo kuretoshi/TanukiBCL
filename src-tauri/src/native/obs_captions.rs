@@ -309,10 +309,7 @@ impl Captions {
             "text": line.text,
             "color": line.speaker.color.as_deref().filter(|_| options["obsCaptionPlayerColors"] != false).and_then(valid_color),
         })).collect();
-        let count = options["obsCaptionOutlineCount"]
-            .as_u64()
-            .unwrap_or(1)
-            .clamp(1, 3) as usize;
+        let count = setting_number(&options["obsCaptionOutlineCount"], 1, 3) as usize;
         let colors: Vec<_> = ["#ffffff", "#000000", "#ffffff"]
             .iter()
             .enumerate()
@@ -331,12 +328,12 @@ impl Captions {
         ]
         .iter()
         .take(count)
-        .map(|key| options[*key].as_u64().unwrap_or(0).min(20))
+        .map(|key| setting_number(&options[*key], 0, 20))
         .collect();
         json!({
             "lines": lines,
             "fontFamily": options["obsCaptionFontFamily"].as_str().filter(|font| font.len() <= 200).unwrap_or(""),
-            "fontSize": options["obsCaptionFontSize"].as_u64().unwrap_or(0).min(160),
+            "fontSize": setting_number(&options["obsCaptionFontSize"], 0, 160),
             "textColor": options["obsCaptionTextColor"].as_str().and_then(valid_color).unwrap_or("#202020"),
             "outlineColors": colors,
             "outlineWidths": widths,
@@ -348,6 +345,14 @@ impl Captions {
         self.stopped.store(true, Ordering::Release);
         self.model.set_active(false);
     }
+}
+
+fn setting_number(value: &Value, min: u16, max: u16) -> u16 {
+    value
+        .as_f64()
+        .unwrap_or(f64::from(min))
+        .round()
+        .clamp(f64::from(min), f64::from(max)) as u16
 }
 
 fn valid_color(value: &str) -> Option<&str> {
