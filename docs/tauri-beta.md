@@ -1,6 +1,6 @@
 # タヌキのベタクル Tauri 3.2.77 ベータ1
 
-Registered host dictionary entries apply to every speech recognition feature (NG Word, hero transformation, voice authentication and Voice Stone). Open the dedicated word/reading editor from Speech Recognition settings. Use addon beta34 and matching PC 3.2.77; participants receive the room dictionary in read-only mode.
+登録辞書をNGワード・ヒーローの変身・音声認証・ボイスストーンなど、音声認識を使う機能全体で共有します。音声認識設定の「辞書登録」から別ウィンドウで単語名と読み方を編集できます。参加者は閲覧のみです。タヌキ丼β34と対応PC版3.2.77を揃えてください。
 
 初回導入用exeと、既存Tauri版からのアプリ内更新用ZIPの両方を配布します。[変更内容](release-notes-3.2.77.md)。実マイクでの複数人確認は未実施です。
 # タヌキのベタクル Tauri 3.2.75 ベータ2
