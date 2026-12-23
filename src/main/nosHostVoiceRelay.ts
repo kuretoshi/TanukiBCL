@@ -98,6 +98,7 @@ export function sendHostVoice(
 	if (!player || player.disconnected || player.isDead) return false;
 	if (nosAddonLink.sendCommand(pid, 'sample', { playerId: player.id, rms, active, version: clientVersion, host: true }))
 		return true;
+	if (!process.env.LOCALAPPDATA) return false;
 	try {
 		const now = Date.now();
 		const d = hostDescriptor(pid, state, now);

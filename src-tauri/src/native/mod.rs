@@ -1,6 +1,7 @@
 //! Experimental Rust backend. The shared React/WebRTC frontend stays unchanged.
 mod assets;
 mod local_speech;
+pub(crate) mod obs_captions;
 mod live_speech;
 mod vc_runtime;
 pub(crate) mod speech_audio;
@@ -32,6 +33,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 pub struct Backend {
     local_speech: local_speech::LocalSpeech,
+    pub(crate) captions: Arc<obs_captions::Captions>,
     live_speech: Mutex<live_speech::Requests>,
     updater: updater::Updater,
     app: AppHandle,
@@ -130,6 +132,7 @@ impl Backend {
         let constants = serde_json::from_slice(&fs::read(resources.join("rust-constants.json"))?)?;
         let backend = Arc::new(Self {
             local_speech: local_speech::LocalSpeech::default(),
+            captions: Arc::new(obs_captions::Captions::default()),
             live_speech: Mutex::new(live_speech::Requests::default()),
             updater: updater::Updater::default(),
             app: app.clone(),
@@ -152,6 +155,7 @@ impl Backend {
             cosmetics: Arc::new(Mutex::new(mods::cosmetics::Cosmetics::default())),
             addon_link: Arc::new(Mutex::new(mods::link::Link::default())),
         });
+        backend.configure_captions();
         let owned = backend.clone();
         std::thread::spawn(move || owned.poll());
         keys::start(backend.clone());
@@ -197,6 +201,18 @@ impl Backend {
             "SETTINGS_NOTIFY_WINDOW_PRESENCE",
             vec![json!(present)],
         );
+    }
+    fn configure_captions(&self) {
+        let mut settings = self.settings.lock().unwrap();
+        let current = settings.current();
+        self.captions.configure(&current);
+        if current["obsCaptions"] == true {
+            if let Some(url) = self.captions.url() {
+                if current["obsCaptionUrl"] != url {
+                    let _ = settings.set("obsCaptionUrl", json!(url), true);
+                }
+            }
+        }
     }
     fn broadcast_settings(&self) {
         let settings = self.settings.lock().unwrap().current();
@@ -381,6 +397,8 @@ impl Backend {
                     json!({"runtime":"rust","electron":false,"version":env!("CARGO_PKG_VERSION"),"pid":std::process::id(),"baseVersion":crate::compat_version(),"nodeStarted":false,"scope":"windows-game-and-voice"}),
                 )
             }
+            "OBS_CAPTIONS_STATUS" if target == "settings" => return Ok(self.captions.status()),
+            "OBS_CAPTIONS_FONTS" if target == "settings" => return Ok(json!(obs_captions::fonts())),
             "settings:get" => return Ok(self.settings.lock().unwrap().current()),
             "settings:set" => {
                 self.settings.lock().unwrap().set(
@@ -388,10 +406,12 @@ impl Backend {
                     get(1),
                     args.get(2) != Some(&json!(false)),
                 )?;
+                if text(0).starts_with("obsCaption") { self.configure_captions(); }
                 self.broadcast_settings();
             }
             "settings:clear" => {
                 self.settings.lock().unwrap().clear()?;
+                self.configure_captions();
                 self.broadcast_settings();
             }
             "START_HOOK" => {
@@ -797,6 +817,7 @@ impl Backend {
     pub fn stop(&self) {
         self.running.store(false, Ordering::SeqCst);
         self.local_speech.set_active(false);
+        self.captions.stop();
         self.addon_link.lock().unwrap().clear();
         keys::stop(self);
     }

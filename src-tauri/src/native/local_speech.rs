@@ -172,17 +172,21 @@ impl LocalSpeech {
         .is_ok()
     }
     pub fn transcribe(&self, wav: &[u8], maximum: usize) -> Result<Option<String>, String> {
-        self.transcribe_mode(wav, maximum, false, &super::stone_dictionary::Dictionary::default())
+        self.transcribe_mode(wav, maximum, false, false, &super::stone_dictionary::Dictionary::default())
     }
     pub fn transcribe_text(&self, wav: &[u8]) -> Result<Option<String>, String> {
-        self.transcribe_mode(wav, 12, true, &super::stone_dictionary::Dictionary::default())
+        self.transcribe_mode(wav, 12, true, false, &super::stone_dictionary::Dictionary::default())
+    }
+    pub fn transcribe_caption(&self, wav: &[u8]) -> Result<Option<String>, String> {
+        self.transcribe_mode(wav, 12, true, true, &super::stone_dictionary::Dictionary::default())
     }
     pub fn transcribe_dictionary(&self,wav:&[u8],maximum:usize,dictionary:&super::stone_dictionary::Dictionary)->Result<Option<String>,String>{
-        self.transcribe_mode(wav,maximum,false,dictionary)
+        self.transcribe_mode(wav,maximum,false,false,dictionary)
     }
-    fn transcribe_mode(&self, wav: &[u8], maximum: usize, text: bool, dictionary:&super::stone_dictionary::Dictionary) -> Result<Option<String>, String> {
+    fn transcribe_mode(&self, wav: &[u8], maximum: usize, text: bool, captions: bool, dictionary:&super::stone_dictionary::Dictionary) -> Result<Option<String>, String> {
+        let available = || if captions { self.status()["available"] == true } else { self.enabled() };
         if !self.active.load(Ordering::Acquire)
-            || !self.enabled()
+            || !available()
             || !super::speech_audio::valid_wav(wav)
         {
             return Ok(None);
@@ -217,7 +221,7 @@ impl LocalSpeech {
             }
             std::thread::sleep(Duration::from_millis(5));
         };
-        if !self.active.load(Ordering::Acquire) || !self.enabled() {
+        if !self.active.load(Ordering::Acquire) || !available() {
             return Ok(None);
         }
         if worker.is_none() {

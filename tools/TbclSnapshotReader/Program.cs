@@ -145,6 +145,18 @@ internal static class Program
         ulong arraySlot = source.field.GetAddress(source.module.AppDomain);
         ValidatePaletteReference(target, arraySlot, source.array);
         var type = source.array.Type!;
+        ulong? shadowArraySlot = null;
+        var shadow = source.field.ContainingType.GetStaticFieldByName("ShadowColors");
+        if (shadow?.IsObjectReference == true && shadow.IsInitialized(source.module.AppDomain))
+        {
+            var array = shadow.ReadObject(source.module.AppDomain);
+            if (array.IsArray && array.AsArray().Length == 32 && array.Type?.MethodTable == type.MethodTable)
+            {
+                ulong slot = shadow.GetAddress(source.module.AppDomain);
+                ValidatePaletteReference(target, slot, array);
+                shadowArraySlot = slot;
+            }
+        }
         var color = type.ComponentType ?? throw new InvalidOperationException("NoS color component type missing");
         int Channel(ClrType valueType, string name, int depth = 0)
         {
@@ -158,7 +170,7 @@ internal static class Program
         }
         var metadata = new {
             pid, pointerSize = target.DataReader.PointerSize,
-            arraySlot,
+            arraySlot, shadowArraySlot,
             arrayType = type.MethodTable, arrayLengthOffset = target.DataReader.PointerSize,
             arrayDataOffset = type.GetArrayElementAddress(source.array.Address, 0) - source.array.Address,
             stride = type.ComponentSize, r = Channel(color, "R"), g = Channel(color, "G"), b = Channel(color, "B")

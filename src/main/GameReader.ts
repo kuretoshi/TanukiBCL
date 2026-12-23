@@ -35,17 +35,19 @@ import Store from 'electron-store';
 import { ISettings } from '../common/ISettings';
 import { getVariantStoreName, isLiteRuntime } from '../common/appVariant';
 import { getAppArgs } from './args';
+import { getSteamDeckCommand } from './steamDeck';
+import { findLinuxGameAssembly, findLinuxGamePattern, isLinuxProcessDescendant, readLinuxGameCode } from './linuxGame';
 import { readSnrRoles } from './snrRoleReader';
 import { SnrLiveTracker } from './snrLiveTracker';
 import { SnrPushTracker } from './snrPushTracker';
 import { formatSnrRole } from '../common/SnrRole';
-import { formatNosTeam } from '../common/NosSnapshot';
+import { formatNosTeam, nosColorHex } from '../common/NosSnapshot';
 import { formatNosRole, type NosRole } from '../common/NosRole';
 import { NosRoleTracker } from './nosRoleTracker';
 import { readNosAddonIds } from './nosAddonImages';
 import { NosContentsTracker } from './nosContents';
 import { NosSnapshotTracker } from './nosSnapshotTracker';
-import { resolveNosSnapshot } from './nosSnapshotReader';
+import { resolveNosSnapshot, resolveProtonNosSnapshot } from './nosSnapshotReader';
 import { NosPaletteTracker } from './nosPalette';
 import { TohLiveTracker } from './tohLiveTracker';
 import { readTohLayout } from './tohRoleReader';
@@ -82,6 +84,7 @@ const targetProcessIndex = Math.max(
 	0,
 	Number(process.env.BETTERCREWLINK_TARGET_INDEX || args['target-index'] || args.targetIndex || 0)
 );
+const steamDeckMode = getSteamDeckCommand() !== undefined;
 
 interface ValueType<T> {
 	read(buffer: BufferSource, offset: number): T;
@@ -133,6 +136,7 @@ export default class GameReader {
 	loadedMods: string[] = [];
 	nosAddonIds: string[] = [];
 	private nextModCheck = 0;
+	private linuxGameCode: ReturnType<typeof readLinuxGameCode> = [];
 	broadcastVersion = -1;
 	offsetsVersion = -1;
 	gamePath = '';
@@ -147,10 +151,10 @@ export default class GameReader {
 	private snrVoiceOrigins = new Map<number, { x: number; y: number }>();
 	nosContents = new NosContentsTracker();
 	private readonly cosmeticsEnabled = !isLiteRuntime();
-	private nosSnapshot = new NosSnapshotTracker((pid) => resolveNosSnapshot(pid, 'layout', this.is_64bit));
+	private nosSnapshot = new NosSnapshotTracker((pid) => this.resolveNosMemory(pid, 'layout'));
 	private nosRoles = new NosRoleTracker((pid) => resolveNosSnapshot(pid, 'roles', this.is_64bit));
 	private tohRoles = new TohLiveTracker((pid) => readTohLayout(pid, this.is_64bit));
-	private nosPalette = new NosPaletteTracker((pid) => resolveNosSnapshot(pid, 'palette', this.is_64bit));
+	private nosPalette = new NosPaletteTracker((pid) => this.resolveNosMemory(pid, 'palette'));
 	private snrRound = 0;
 	private snrInGame = false;
 	private snrCosmeticAppearances = new Map<string, { hat: string; skin: string; visor: string }>();
@@ -160,12 +164,29 @@ export default class GameReader {
 		this.sendIPC = sendIPC;
 	}
 
+	private async resolveNosMemory(pid: number, command: 'layout' | 'palette'): Promise<unknown> {
+		if (!this.is_linux) return resolveNosSnapshot(pid, command, this.is_64bit);
+		const addon = nosAddonLink.current(pid);
+		if (!addon) throw new Error('タヌキ丼に接続していません。');
+		return resolveProtonNosSnapshot(pid, addon.pid, command);
+	}
+
 	private async openGameProcess(processOpen: ProcessObject): Promise<string> {
 		try {
 			this.pid = processOpen.th32ProcessID;
-			this.amongUs = openProcess(processOpen.th32ProcessID);
-			this.gameAssembly = findModule('GameAssembly.dll', this.amongUs.th32ProcessID);
-			this.gamePath = getProcessPath(this.amongUs.handle);
+			if (this.is_linux) {
+				this.gameAssembly = findLinuxGameAssembly(this.pid, fs.readFileSync(`/proc/${this.pid}/maps`, 'utf8'));
+				if (!this.gameAssembly) return '';
+				this.amongUs = openProcess(this.pid);
+				this.gamePath = path.join(path.dirname(this.gameAssembly.szExePath), processOpen.szExeFile);
+				const { handle } = this.amongUs;
+				const { modBaseAddr } = this.gameAssembly;
+				this.linuxGameCode = readLinuxGameCode((rva, size) => readBuffer(handle, modBaseAddr + rva, size));
+			} else {
+				this.amongUs = openProcess(this.pid);
+				this.gameAssembly = findModule('GameAssembly.dll', this.pid);
+				this.gamePath = getProcessPath(this.amongUs.handle);
+			}
 			this.loadedMod = this.getInstalledMods(this.gamePath);
 			this.nextModCheck = Date.now() + 2000;
 			await this.initializeoffsets();
@@ -174,15 +195,21 @@ export default class GameReader {
 		} catch (error) {
 			console.log('ERROR:', error);
 			this.amongUs = null;
+			if (this.is_linux && (error as NodeJS.ErrnoException).code === 'EACCES') {
+				return 'Cannot read Among Us on Linux. Start it using the TanukiBCL Steam launch option.';
+			}
 			return String(error) === 'Error: unable to find process' ? Errors.OPEN_AS_ADMINISTRATOR : String(error);
+		} finally {
+			this.linuxGameCode = [];
 		}
 	}
 
 	async checkProcessOpen(): Promise<void> {
 		const processesOpen = getProcesses()
 			.filter((p) => p.szExeFile === targetProcessName)
-			.filter((p) => p.cntThreads > 0)
+			.filter((p) => this.is_linux || p.cntThreads > 0)
 			.filter((p) => !targetProcessId || p.th32ProcessID === targetProcessId)
+			.filter((p) => !this.is_linux || !steamDeckMode || isLinuxProcessDescendant(p.th32ProcessID, process.pid))
 			.sort((a, b) => a.th32ProcessID - b.th32ProcessID);
 		let error = '';
 		const reset = this.amongUs && processesOpen.filter((o) => o.th32ProcessID === this.pid).length === 0;
@@ -244,7 +271,7 @@ export default class GameReader {
 		this.loadedMods = this.readPluginFiles(filePath);
 		// SNRランチャーやNebulaは通常のpluginsフォルダ外からMODを読み込む。
 		// 接続対象のPIDに実際にロードされたDLLを優先する。
-		if (this.pid > 0) {
+		if (this.pid > 0 && !this.is_linux) {
 			for (const [dll, id] of [
 				['SuperNewRoles.dll', 'SUPER_NEW_ROLES'],
 				['Nebula.dll', 'NoS'],
@@ -292,14 +319,15 @@ export default class GameReader {
 			return [];
 		}
 		const dir = path.dirname(filePath);
-		if (!fs.existsSync(path.join(dir, 'winhttp.dll')) || !fs.existsSync(path.join(dir, 'BepInEx', 'plugins'))) {
-			return [];
-		}
+		if (!fs.existsSync(path.join(dir, 'winhttp.dll'))) return [];
+		const plugins = path.join(dir, 'BepInEx', 'plugins');
+		const files = fs.existsSync(path.join(dir, 'BepInEx', 'nebula', 'Nebula.dll')) ? ['Nebula.dll'] : [];
+		if (!fs.existsSync(plugins)) return files;
 		try {
-			return fs.readdirSync(path.join(dir, 'BepInEx', 'plugins')).filter((file) => /\.dll$/i.test(file));
+			return [...new Set([...files, ...fs.readdirSync(plugins).filter((file) => /\.dll$/i.test(file))])];
 		} catch (e) {
 			console.log('failed to read plugins directory:', e);
-			return [];
+			return files;
 		}
 	}
 
@@ -329,7 +357,7 @@ export default class GameReader {
 			this.checkProcessDelay = 0;
 		}
 		if (this.checkProcessDelay-- <= 0) {
-			this.checkProcessDelay = 30;
+			this.checkProcessDelay = this.is_linux && steamDeckMode && !this.amongUs ? 4 : 30;
 			try {
 				await this.checkProcessOpen();
 			} catch (e) {
@@ -516,31 +544,45 @@ export default class GameReader {
 					Object.assign(player, withImpostorClassification('TOH4E', player));
 				}
 			} else this.tohRoles.reset();
+			const readNos = this.loadedMod.id === 'NoS' && (snrActive || state === GameState.LOBBY);
+			const addonEnabled = hasTanukiAddon({ mod: this.loadedMod.id, nosAddonIds: this.nosAddonIds });
+			const nosSession = `${lobbyCode}:${this.snrRound}:${snrActive ? 'game' : 'lobby'}`;
+			const updateNosAddon = (marker?: number) =>
+				nosAddonLink.update(
+					addonEnabled && readNos ? this.pid : 0,
+					nosSession,
+					marker,
+					state === GameState.LOBBY ? 'lobby' : state === GameState.DISCUSSION ? 'meeting' : 'tasks',
+					localPlayer?.id
+				);
+			// On Proton the link identifies the Windows PID for the reader. On Windows the snapshot can publish the port.
+			const canResolveNos = !this.is_linux || !!updateNosAddon();
+			const readGameMemory = (address: number, size: number) => readBuffer(this.amongUs!.handle, address, size);
 			const nos =
-				this.loadedMod.id === 'NoS' && !this.is_linux && (snrActive || state === GameState.LOBBY)
-					? this.nosSnapshot.update(
-							this.pid,
-							`${lobbyCode}:${this.snrRound}:${snrActive ? 'game' : 'lobby'}`,
-							(address, size) => readBuffer(this.amongUs!.handle, address, size)
-						)
+				readNos && (!this.is_linux || this.is_64bit)
+					? this.nosSnapshot.update(this.pid, nosSession, readGameMemory, canResolveNos)
 					: undefined;
-			if (this.loadedMod.id !== 'NoS' || state === GameState.MENU) {
-				this.nosSnapshot.reset();
-				nosAddonLink.close();
-			}
-			const nosLobbyColors =
-				this.loadedMod.id === 'NoS' && !this.is_linux && state === GameState.LOBBY
-					? this.nosPalette.update(this.pid, (address, size) => readBuffer(this.amongUs!.handle, address, size))
-					: undefined;
+			if (!this.is_linux) updateNosAddon(nos?.addonData);
+			if (this.loadedMod.id !== 'NoS' || state === GameState.MENU) this.nosSnapshot.reset();
+			const readNosColors = readNos && (this.is_linux ? this.is_64bit : state === GameState.LOBBY);
+			const nosColors = readNosColors ? this.nosPalette.update(this.pid, readGameMemory, canResolveNos) : undefined;
 			if (this.loadedMod.id !== 'NoS' || state === GameState.MENU) this.nosPalette.reset();
 			const nosPlayers = nos ? new Map(nos.players.map((player) => [player.playerId, player])) : undefined;
 			if (this.loadedMod.id === 'NoS') {
 				if (this.cosmeticsEnabled) this.nosContents.update(path.dirname(this.gamePath));
 				for (const player of players) {
+					const paletteId =
+						state !== GameState.LOBBY &&
+						player.currentOutfit > 0 &&
+						player.currentOutfit <= 10 &&
+						player.appearanceColorId >= 0
+							? player.appearanceColorId
+							: player.id;
 					this.applyNosAppearance(
 						player,
 						player.disconnected ? undefined : nosPlayers?.get(player.id),
-						nosLobbyColors?.[player.id],
+						nosColors?.body[paletteId],
+						nosColors?.shadow?.[paletteId],
 						state
 					);
 				}
@@ -560,14 +602,6 @@ export default class GameReader {
 			const addonPid = this.pid;
 			const addonProcess = this.amongUs;
 			const addonMod = this.loadedMod.id;
-			const addonEnabled = hasTanukiAddon({ mod: this.loadedMod.id, nosAddonIds: this.nosAddonIds });
-			nosAddonLink.update(
-				addonEnabled && (snrActive || state === GameState.LOBBY) ? addonPid : 0,
-				`${lobbyCode}:${this.snrRound}:${snrActive ? 'game' : 'lobby'}`,
-				nos?.addonData,
-				state === GameState.LOBBY ? 'lobby' : state === GameState.DISCUSSION ? 'meeting' : 'tasks',
-				localPlayer?.id
-			);
 			const addonState = await readTanukiAddonState(
 				addonPid,
 				{
@@ -852,11 +886,18 @@ export default class GameReader {
 	private applyNosAppearance(
 		player: Player,
 		published: Player['nosPlayer'],
-		lobbyColor: Player['nosLobbyColor'],
+		bodyColor: string | undefined,
+		shadowColor: string | undefined,
 		state: GameState
 	): void {
 		// NoS lobby color RPCs index DynamicPalette by player ID, independently of role snapshots.
-		player.nosLobbyColor = player.disconnected ? undefined : lobbyColor;
+		const hasDynamicColor =
+			!player.disconnected && bodyColor !== undefined && (state === GameState.LOBBY || !published);
+		player.nosLobbyColor = hasDynamicColor && state === GameState.LOBBY ? bodyColor : undefined;
+		player.nosAppearanceColor = hasDynamicColor && state !== GameState.LOBBY ? bodyColor : undefined;
+		const matchesPublishedColor = bodyColor !== undefined && bodyColor === nosColorHex(published);
+		player.nosAppearanceShadow =
+			!player.disconnected && (hasDynamicColor || matchesPublishedColor) ? shadowColor : undefined;
 		player.nosPlayer = published;
 		player.nosCosmetics = !this.cosmeticsEnabled
 			? undefined
@@ -1128,7 +1169,9 @@ export default class GameReader {
 			);
 		}
 
-		const broadcastVersion = this.readMemory<number>('int', this.gameAssembly!.modBaseAddr, broadcastVersionAddr);
+		const broadcastVersion = Number.isFinite(broadcastVersionAddr)
+			? this.readMemory<number>('int', this.gameAssembly!.modBaseAddr, broadcastVersionAddr)
+			: -1;
 		console.log('broadcastVersion: ', broadcastVersion);
 		this.broadcastVersion = broadcastVersion;
 
@@ -1630,16 +1673,10 @@ export default class GameReader {
 		skip = 0
 	): number {
 		if (!this.amongUs || !this.gameAssembly) return 0x0;
-		const signatureTypes = 0x0 | 0x2;
-		const instruction_location = findPatternRaw(
-			this.amongUs.handle,
-			'GameAssembly.dll',
-			signature,
-			signatureTypes,
-			patternOffset,
-			0x0,
-			skip
-		);
+		const instruction_location = this.is_linux
+			? (findLinuxGamePattern(this.linuxGameCode, signature, skip) ?? NaN) + patternOffset
+			: findPatternRaw(this.amongUs.handle, 'GameAssembly.dll', signature, 0x2, patternOffset, 0x0, skip);
+		if (!Number.isFinite(instruction_location)) return NaN;
 		if (getLocation) {
 			return instruction_location + addressOffset;
 		}
@@ -1835,14 +1872,11 @@ export default class GameReader {
 			data.impostor = roleTeam;
 		}
 		name = name.split(/<.*?>/).join('');
+		// SNR can assign cosmetic colors outside the palette exposed by Among Us.
+		const invalidColor =
+			this.loadedMod.id !== 'SUPER_NEW_ROLES' && (data.color < 0 || data.color > this.playercolors.length);
 		let bugged = false;
-		if (
-			x === undefined ||
-			y === undefined ||
-			data.disconnected != 0 ||
-			data.color < 0 ||
-			data.color > this.playercolors.length
-		) {
+		if (x === undefined || y === undefined || data.disconnected != 0 || invalidColor) {
 			x = 9999;
 			y = 9999;
 			bugged = true;

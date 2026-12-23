@@ -1,6 +1,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { validStoneWord } from '../common/VoiceStoneSpeech';
 import { validStoneWav } from './voiceStoneAudio';
@@ -9,18 +11,33 @@ import type { SharedSpeechStatus } from '../common/SharedSpeechSetup';
 import { stoneDictionaryText, type VoiceStoneDictionary, emptyStoneDictionary } from '../common/VoiceStoneDictionary';
 
 export function localSpeechRoot(): string {
-	return join(process.env.LOCALAPPDATA ?? '', 'TanukiBCL', 'Speech', 'sherpa-2.0.2');
+	const data =
+		process.platform === 'linux'
+			? process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share')
+			: (process.env.LOCALAPPDATA ?? '');
+	return join(data, 'TanukiBCL', 'Speech', 'sherpa-2.0.2');
 }
+const linuxNativePackage = 'runtime/node_modules/sherpa-onnx-linux-x64';
+const linuxWorker = () => fileURLToPath(new URL('./steamDeckSpeechWorker.js', import.meta.url));
 let error = '';
+let linuxWorkerFailed = false;
 export function localSpeechStatus(refreshRuntime = false): SharedSpeechStatus {
 	const root = localSpeechRoot();
-	const runtimeInstalled = vcRuntimeInstalled(join(root, 'runtime'), refreshRuntime);
+	const linux = process.platform === 'linux';
+	const runtimeInstalled = linux
+		? process.arch === 'x64' &&
+			[
+				linuxWorker(),
+				join(root, 'runtime/node_modules/sherpa-onnx-node/sherpa-onnx.js'),
+				...['sherpa-onnx.node', 'libsherpa-onnx-c-api.so', 'libsherpa-onnx-cxx-api.so', 'libonnxruntime.so'].map(
+					(name) => join(root, linuxNativePackage, name)
+				),
+			].every((path) => existsSync(path))
+		: vcRuntimeInstalled(join(root, 'runtime'), refreshRuntime);
 	const modelAvailable =
-		!!process.env.LOCALAPPDATA &&
+		(linux || !!process.env.LOCALAPPDATA) &&
 		[
-			'runtime/TanukiSpeechWorker.exe',
-			'runtime/sherpa-onnx-c-api.dll',
-			'runtime/onnxruntime.dll',
+			...(linux ? [] : ['runtime/TanukiSpeechWorker.exe', 'runtime/sherpa-onnx-c-api.dll', 'runtime/onnxruntime.dll']),
 			'sensevoice/model.int8.onnx',
 			'sensevoice/tokens.txt',
 			'silero_vad.onnx',
@@ -32,11 +49,26 @@ export function localSpeechStatus(refreshRuntime = false): SharedSpeechStatus {
 	} catch {
 		/* Use the shared model by default when its files are available. */
 	}
-	return { runtimeInstalled, modelAvailable, available, enabled: available && enabled, error };
+	return { runtimeInstalled, modelAvailable, available, enabled: available && enabled && !linuxWorkerFailed, error };
 }
 export function setLocalSpeech(enabled: unknown): boolean {
 	if (typeof enabled !== 'boolean' || !localSpeechStatus().available) return false;
-	writeFileSync(join(localSpeechRoot(), 'preferences.json'), JSON.stringify({ enabled }));
+	const preference = join(localSpeechRoot(), 'preferences.json');
+	const temporary = `${preference}.${randomUUID()}.tmp`;
+	try {
+		writeFileSync(temporary, JSON.stringify({ enabled }), { flag: 'wx' });
+		renameSync(temporary, preference);
+	} catch {
+		try {
+			unlinkSync(temporary);
+		} catch {
+			/* The temporary file may not have been created. */
+		}
+		error = '共有モデルの設定を保存できませんでした。';
+		return false;
+	}
+	if (!enabled) localStoneWorker.close();
+	linuxWorkerFailed = false;
 	error = '';
 	return true;
 }
@@ -64,13 +96,32 @@ class LocalStoneWorker {
 	private start(): void {
 		if (this.child) return;
 		const root = localSpeechRoot();
-		const child = spawn(join(root, 'runtime/TanukiSpeechWorker.exe'), [root], { windowsHide: true, stdio: 'pipe' });
+		const linux = process.platform === 'linux';
+		const env: NodeJS.ProcessEnv = { ...process.env };
+		if (linux) {
+			env.ELECTRON_RUN_AS_NODE = '1';
+			env.LD_LIBRARY_PATH = [join(root, linuxNativePackage), env.LD_LIBRARY_PATH].filter(Boolean).join(delimiter);
+			delete env.LD_PRELOAD;
+		}
+		const child = spawn(
+			linux ? process.execPath : join(root, 'runtime/TanukiSpeechWorker.exe'),
+			linux ? [linuxWorker(), root] : [root],
+			{ env, windowsHide: true, stdio: 'pipe' }
+		);
 		this.child = child;
 		child.stderr.resume(); // No transcripts/audio are logged.
 		child.stdout.setEncoding('utf8');
 		child.stdout.on('data', (data: string) => this.receive(child, data));
-		child.on('error', () => this.stop(child));
-		child.on('exit', () => this.stop(child));
+		const failed = () => {
+			if (linux && child === this.child) {
+				linuxWorkerFailed = true;
+				error = '共有モデルを起動できませんでした。軽量モデルで認識します。';
+			}
+			this.stop(child);
+		};
+		child.stdin.on('error', failed);
+		child.on('error', failed);
+		child.on('exit', failed);
 	}
 	private receive(child: ChildProcessWithoutNullStreams, data: string): void {
 		if (child !== this.child) return;
@@ -94,6 +145,11 @@ class LocalStoneWorker {
 			clearTimeout(request.timer);
 			this.pending.delete(result.id);
 			error = result.error ? '高精度ローカル認識に失敗しました。モデルを確認してください。' : '';
+			if (process.platform === 'linux' && result.error === 'inference') {
+				linuxWorkerFailed = true;
+				error = '共有モデルの認識に失敗しました。軽量モデルで認識します。';
+				this.close();
+			}
 			const word =
 				typeof result.text === 'string' && !result.error
 					? stoneDictionaryText(result.text, request.maximum, request.dictionary)

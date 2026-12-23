@@ -59,6 +59,18 @@ export interface ISettings {
 	playerConfigMap: playerConfigMap;
 	obsOverlay: boolean;
 	obsSecret: string | undefined;
+	obsCaptions: boolean;
+	obsCaptionPeers: boolean;
+	obsCaptionShowNames: boolean;
+	obsCaptionPlayerColors: boolean;
+	obsCaptionTextColor: string;
+	obsCaptionFontFamily: string;
+	obsCaptionFontSize: number;
+	obsCaptionOutlineColor: 'white' | 'black';
+	obsCaptionOutlineCount: number;
+	obsCaptionOutlineColors: string[];
+	obsCaptionOutlineWidths: number[];
+	obsCaptionUrl?: string;
 
 	launchPlatform: GamePlatform | string;
 	customPlatforms: GamePlatformMap;

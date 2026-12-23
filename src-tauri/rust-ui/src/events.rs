@@ -294,6 +294,12 @@ pub async fn action(
             if argument == "advanced" {
                 let local=t::ipc("VOICE_STONE_LOCAL_STATUS",vec![]).await?;app.borrow_mut().result["localSpeech"]=local;
             }
+            if argument == "streaming" {
+                let status = t::ipc("OBS_CAPTIONS_STATUS", vec![]).await?;
+                let fonts = t::ipc("OBS_CAPTIONS_FONTS", vec![]).await?;
+                app.borrow_mut().result["captionStatus"] = status;
+                app.borrow_mut().result["captionFonts"] = fonts;
+            }
             app.borrow_mut().category = argument;
             crate::render(&app, true);
         }
@@ -463,6 +469,15 @@ pub async fn action(
         "copy-code" => {
             let code = text(&app.borrow().effective_game()["lobbyCode"]);
             copy(&code).await?;
+        }
+        "caption-status" => {
+            let status = t::ipc("OBS_CAPTIONS_STATUS", vec![]).await?;
+            app.borrow_mut().result["captionStatus"] = status;
+            crate::render(&app, true);
+        }
+        "copy-caption" => {
+            let url = text(&app.borrow().settings["obsCaptionUrl"]);
+            if !url.is_empty() { copy(&url).await?; }
         }
         "copy-obs" => {
             let url = settings::obs_url(&app.borrow());

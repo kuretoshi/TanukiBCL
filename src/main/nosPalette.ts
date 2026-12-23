@@ -6,6 +6,7 @@ interface PaletteLayout {
 	pid: number;
 	pointerSize: number;
 	arraySlot: number;
+	shadowArraySlot?: number | null;
 	arrayType: number;
 	arrayLengthOffset: number;
 	arrayDataOffset: number;
@@ -24,6 +25,7 @@ export function isNosPaletteLayout(value: unknown, pid: number): value is Palett
 		v.pid === pid &&
 		(v.pointerSize === 4 || v.pointerSize === 8) &&
 		pointerValid(v.arraySlot, v.pointerSize) &&
+		(v.shadowArraySlot == null || pointerValid(v.shadowArraySlot, v.pointerSize)) &&
 		pointerValid(v.arrayType, v.pointerSize) &&
 		v.arrayLengthOffset === v.pointerSize &&
 		Number.isInteger(v.arrayDataOffset) &&
@@ -78,14 +80,14 @@ export class NosPaletteTracker {
 		this.retryAt = 0;
 		this.layout = undefined;
 	}
-	update(pid: number, read: (address: number, size: number) => Buffer): string[] | undefined {
+	update(pid: number, read: (address: number, size: number) => Buffer, canResolve = true) {
 		if (this.pid !== pid) {
 			this.reset();
 			this.pid = pid;
 		}
 		if (this.stoppedPid !== -1 && this.stoppedPid !== pid) this.stoppedPid = -1;
 		if (this.stoppedPid === pid) return undefined;
-		if (!this.layout && !this.pending && Date.now() >= this.retryAt) {
+		if (!this.layout && canResolve && !this.pending && Date.now() >= this.retryAt) {
 			this.pending = true;
 			const request = ++this.request;
 			void this.resolve(pid)
@@ -105,7 +107,11 @@ export class NosPaletteTracker {
 		}
 		if (!this.layout) return undefined;
 		try {
-			return readNosPalette(this.layout, read);
+			const body = readNosPalette(this.layout, read);
+			const shadow = this.layout.shadowArraySlot
+				? readNosPalette({ ...this.layout, arraySlot: this.layout.shadowArraySlot }, read)
+				: undefined;
+			return { body, shadow };
 		} catch {
 			return undefined;
 		}

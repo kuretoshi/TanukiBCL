@@ -46,6 +46,14 @@ impl RuntimeBackend {
         }
     }
 
+    pub(crate) fn captions(&self) -> Option<Arc<native::obs_captions::Captions>> {
+        match self {
+            Self::Rust(backend) => Some(backend.captions.clone()),
+            #[cfg(feature = "node-compat")]
+            Self::Node(_) => None,
+        }
+    }
+
     pub async fn request(
         &self,
         target: &str,

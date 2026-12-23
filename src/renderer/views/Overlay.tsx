@@ -8,7 +8,7 @@ import '../css/overlay.css';
 import Avatar from '../components/Avatar';
 import { ISettings } from '../../common/ISettings';
 import { DEFAULT_PLAYERCOLORS } from '../../common/playerColors';
-import { nosColorHex } from '../../common/NosSnapshot';
+import { nosDisplayColor } from '../../common/NosSnapshot';
 import { modList } from '../../common/Mods';
 import { snrMeetingPage } from '../../common/SnrMeeting';
 import { reconcileMeetingPlayers, sortMeetingPlayers } from '../../common/meetingOrder';
@@ -105,6 +105,7 @@ const Overlay: React.FC = function () {
 	const [voiceState, setVoiceState] = useState<VoiceState>(undefined as unknown as VoiceState);
 	const [settings, setSettings] = useState<ISettings>(undefined as unknown as ISettings);
 	const [playerColors, setColors] = useState<string[][]>(DEFAULT_PLAYERCOLORS);
+	const [deckVisible, setDeckVisible] = useState(true);
 	useEffect(() => {
 		const onState = (_: unknown, newState: AmongUsState) => {
 			setGameState(newState);
@@ -118,20 +119,30 @@ const Overlay: React.FC = function () {
 		const onColorChange = (_: unknown, colors: string[][]) => {
 			setColors(colors);
 		};
+		const onDeckVisibility = (_: unknown, visible: boolean) => setDeckVisible(visible);
 		ipcRenderer.on(IpcOverlayMessages.NOTIFY_GAME_STATE_CHANGED, onState);
 		ipcRenderer.on(IpcOverlayMessages.NOTIFY_VOICE_STATE_CHANGED, onVoiceState);
 		ipcRenderer.on(IpcOverlayMessages.NOTIFY_SETTINGS_CHANGED, onSettings);
 		ipcRenderer.on(IpcOverlayMessages.NOTIFY_PLAYERCOLORS_CHANGED, onColorChange);
+		ipcRenderer.on(IpcOverlayMessages.STEAM_DECK_OVERLAY_VISIBLE, onDeckVisibility);
 		ipcRenderer.send(IpcMessages.SEND_TO_MAINWINDOW, IpcOverlayMessages.REQUEST_INITVALUES);
 		return () => {
 			ipcRenderer.off(IpcOverlayMessages.NOTIFY_GAME_STATE_CHANGED, onState);
 			ipcRenderer.off(IpcOverlayMessages.NOTIFY_VOICE_STATE_CHANGED, onVoiceState);
 			ipcRenderer.off(IpcOverlayMessages.NOTIFY_SETTINGS_CHANGED, onSettings);
 			ipcRenderer.off(IpcOverlayMessages.NOTIFY_PLAYERCOLORS_CHANGED, onColorChange);
+			ipcRenderer.off(IpcOverlayMessages.STEAM_DECK_OVERLAY_VISIBLE, onDeckVisibility);
 		};
 	}, []);
 
-	if (!settings || !voiceState || !gameState || !settings.enableOverlay || gameState.gameState == GameState.MENU)
+	if (
+		!deckVisible ||
+		!settings ||
+		!voiceState ||
+		!gameState ||
+		!settings.enableOverlay ||
+		gameState.gameState == GameState.MENU
+	)
 		return null;
 	return (
 		<>
@@ -413,7 +424,7 @@ const MeetingHud: React.FC<MeetingHudProps> = ({ voiceState, gameState, playerCo
 		// Keep tablet order fixed, but use the current publication for NoS RGB.
 		const livePlayer = gameState.players.find((current) => current.id === player.id);
 		const color =
-			(gameState.mod === 'NoS' && nosColorHex(livePlayer?.nosPlayer)) || playerColors[player.colorId]?.[0] || '#C51111';
+			(gameState.mod === 'NoS' && nosDisplayColor(livePlayer)) || playerColors[player.colorId]?.[0] || '#C51111';
 
 		return (
 			<Box

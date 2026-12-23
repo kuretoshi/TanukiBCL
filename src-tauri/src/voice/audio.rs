@@ -51,6 +51,8 @@ pub struct Mixer {
     sources: HashMap<String, Source>,
     pub recordings: super::recordings::Book,
     pub speech: Option<super::speech::Sender>,
+    pub captions: Option<Arc<crate::native::obs_captions::Captions>>,
+    pub caption_speakers: HashMap<String, crate::native::obs_captions::Speaker>,
 }
 impl Mixer {
     pub fn add(&mut self, id: &str) {
@@ -75,6 +77,8 @@ impl Mixer {
         self.sources.clear();
         self.recordings.clear();
         self.speech = None;
+        self.caption_speakers.clear();
+        if let Some(captions) = &self.captions { captions.clear(); }
     }
     pub fn gain(&mut self, id: &str, gain: [f32; 2]) {
         if let Some(s) = self.sources.get_mut(id) {
@@ -132,6 +136,11 @@ impl Mixer {
             .skip(incoming.saturating_sub(QUEUE_FRAMES))
         {
             s.queue.push_back([pair[0], pair[1]]);
+        }
+        if s.target.iter().any(|gain| *gain > 0.0) {
+            if let (Some(captions), Some(speaker)) = (&self.captions, self.caption_speakers.get(id)) {
+                captions.push(id, speaker, pcm.chunks_exact(2).map(|p| (p[0] + p[1]) * 0.5));
+            }
         }
         if let Some(speech) = self.speech.as_ref().filter(|speech| speech.accepts(id)) {
             speech.push(

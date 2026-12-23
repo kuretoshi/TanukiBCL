@@ -563,7 +563,7 @@ pub fn render(s: &State) -> String {
  "overlay"=>key_section(s,"settings.overlay.title",&["enableOverlay","compactOverlay","meetingOverlay","overlayPosition"]),
  "players"=>section(&s.t("settings.players.title"),crate::views::player_controls(s)),
  "advanced"=>format!("{}{}{}{}",section(&s.t("settings.advanced.title"),format!("{}{}<div class=setting-row><div><label>{}</label><p class=hint>{}</p></div>{}</div>",key_row(s,"serverURL"),key_row(s,"natFix"),e(&s.t("settings.advanced.voice_server")),e(&text(&s.settings["serverURL"])),button("edit-server","サーバーを追加"))),stone_speech_section(s),section("デバッグ",format!("<div class=setting-row><div><label>デバッグ情報</label><p class=hint>ゲーム状態・音声接続・ログを別ウィンドウで表示します。</p></div>{}</div>",button("debug-dialog","デバッグ情報を開く"))),key_section(s,"settings.beta.title",&["mobileHost","hardware_acceleration","echoCancellation","autoGainControl","enableSpatialAudio","noiseSuppression","oldSampleDebug"])),
- "streaming"=>{let mut html=key_row(s,"hideCode");html.push_str(&key_row(s,"obsOverlay"));if s.settings["obsOverlay"]==true{html.push_str(&format!("<div class=row-content><label>{}</label><input readonly value=\"{}\">{}</div>",e(&s.t("settings.streaming.obs_url")),e(&obs_url(s)),button("copy-obs",&s.t("settings.streaming.copy_url"))));}section(&s.t("settings.streaming.title"),html)},
+ "streaming"=>{let mut html=key_row(s,"hideCode");html.push_str(&key_row(s,"obsOverlay"));if s.settings["obsOverlay"]==true{html.push_str(&format!("<div class=row-content><label>{}</label><input readonly value=\"{}\">{}</div>",e(&s.t("settings.streaming.obs_url")),e(&obs_url(s)),button("copy-obs",&s.t("settings.streaming.copy_url"))));}section(&s.t("settings.streaming.title"),html) + &caption_settings(s)},
  "update"=>crate::update::render(s),
  "inquiry"=>crate::views::inquiry(s),_=>String::new()};
     let modal = dialogs(s);
@@ -894,6 +894,62 @@ fn effects(s: &State) -> String {
     ));
     section(&s.t("settings.voice_effects.title"), html)
 }
+fn caption_settings(s: &State) -> String {
+    let options = &s.settings;
+    let language = options["language"].as_str().unwrap_or("ja");
+    let label = |ja: &'static str, en: &'static str| if language.starts_with("ja") { ja } else { en };
+    let status = &s.result["captionStatus"];
+    let model = if status.is_null() {
+        label("共有モデルの状態を確認", "Check shared model status")
+    } else if status["modelAvailable"] != true {
+        label("共有モデルは未インストールです", "Shared model is not installed")
+    } else if status["runtimeInstalled"] != true {
+        label("共有モデルはインストール済みです。VC++ ランタイムが必要です", "Shared model installed. VC++ runtime required")
+    } else {
+        label("共有モデルはインストール済みです", "Shared model is installed")
+    };
+    let mut html = format!("<div class=setting-row><label>{}</label>{}</div>",
+        e(model), button("caption-status", label("再確認", "Check again")));
+    let row = |key: &str, title: &str, input: String|
+        format!("<div class=setting-row><label for=\"{key}\">{}</label><div class=setting-control>{input}</div></div>", e(title));
+    for (key, title) in [
+        ("obsCaptions", label("音声を文字起こしする", "Transcribe speech")),
+        ("obsCaptionPeers", label("聞こえている参加者の声も字幕にする", "Include audible participants")),
+        ("obsCaptionShowNames", label("字幕にプレイヤー名を表示", "Show player names")),
+        ("obsCaptionPlayerColors", label("字幕にプレイヤー色を使う", "Use player colors")),
+    ] {
+        let checked = if options[key] == true { "checked" } else { "" };
+        html.push_str(&row(key, title, format!("<input type=checkbox role=switch id={key} data-setting={key} {checked}>")));
+    }
+    let fonts = s.result["captionFonts"].as_array().into_iter().flatten()
+        .filter_map(serde_json::Value::as_str).map(|font| format!("<option value=\"{}\"></option>", e(font)))
+        .collect::<String>();
+    html.push_str(&row("obsCaptionFontFamily", label("字幕のフォント", "Font family"),
+        format!("<input type=text id=obsCaptionFontFamily data-setting=obsCaptionFontFamily list=caption-fonts value=\"{}\"><datalist id=caption-fonts>{fonts}</datalist>",
+            e(options["obsCaptionFontFamily"].as_str().unwrap_or("")))));
+    for (key, title, input, min, max) in [
+        ("obsCaptionTextColor", label("字幕の文字色", "Text color"), "color", 0, 0),
+        ("obsCaptionFontSize", label("文字サイズ（0で自動）", "Font size (0 for auto)"), "number", 0, 160),
+        ("obsCaptionOutlineCount", label("縁取りの数", "Outline count"), "number", 1, 3),
+        ("obsCaptionInner", label("内側の縁取り色", "Inner outline color"), "color", 0, 0),
+        ("obsCaptionInnerWidth", label("内側の太さ（px）", "Inner outline width (px)"), "number", 0, 20),
+        ("obsCaptionOuter", label("外側の縁取り色", "Outer outline color"), "color", 0, 0),
+        ("obsCaptionOuterWidth", label("外側の太さ（px）", "Outer outline width (px)"), "number", 0, 20),
+        ("obsCaptionThird", label("最外側の縁取り色", "Third outline color"), "color", 0, 0),
+        ("obsCaptionThirdWidth", label("最外側の太さ（px）", "Third outline width (px)"), "number", 0, 20),
+    ] {
+        let value = text(&options[key]);
+        html.push_str(&row(key, title, format!("<input type={input} id={key} data-setting={key} min={min} max={max} value=\"{}\">", e(&value))));
+    }
+    if options["obsCaptions"] == true {
+        html.push_str(&format!("<div class=row-content><label>{}</label><input readonly value=\"{}\">{}</div>",
+            e(label("OBS 字幕のブラウザソースURL", "OBS caption browser source URL")),
+            e(options["obsCaptionUrl"].as_str().unwrap_or("")),
+            button("copy-caption", label("URLをコピー", "Copy URL"))));
+    }
+    section(label("OBS 字幕", "OBS captions"), html)
+}
+
 pub fn obs_url(s: &State) -> String {
     let encode = crate::state::encode;
     let version = s.version.split('-').next().unwrap_or_default();

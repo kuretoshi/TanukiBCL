@@ -11,6 +11,7 @@ export async function prepareRustResources(output){
  await mkdir(output,{recursive:true});
  await prepareVoiceMaps();await prepareVoiceEffects();await prepareNativeSpeech(output);
  const {defaults,constants}=await releaseData(root);
+ Object.assign(defaults,{obsCaptionUrl:"",obsCaptionInner:"#ffffff",obsCaptionOuter:"#000000",obsCaptionThird:"#ffffff",obsCaptionInnerWidth:0,obsCaptionOuterWidth:0,obsCaptionThirdWidth:0});
  await writeFile(join(output,'rust-default-settings.json'),JSON.stringify(defaults,null,2)+'\n');
  await writeFile(join(output,'rust-constants.json'),JSON.stringify(constants,null,2)+'\n');
  await mkdir(join(output,'rust-assets'),{recursive:true});

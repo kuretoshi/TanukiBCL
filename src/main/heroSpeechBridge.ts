@@ -154,12 +154,7 @@ export function registerHeroSpeechBridge(
 	}
 	function descriptor(): Descriptor | undefined {
 		const { pid, state } = getContext();
-		if (
-			!hasTanukiAddon(state) ||
-			![GameState.TASKS, GameState.DISCUSSION].includes(state.gameState) ||
-			!pid ||
-			!process.env.LOCALAPPDATA
-		) {
+		if (!hasTanukiAddon(state) || ![GameState.TASKS, GameState.DISCUSSION].includes(state.gameState) || !pid) {
 			close();
 			return;
 		}
@@ -179,6 +174,7 @@ export function registerHeroSpeechBridge(
 					}
 				: undefined;
 		}
+		if (!process.env.LOCALAPPDATA) return;
 		try {
 			const path = join(process.env.LOCALAPPDATA, 'TanukiBCL', 'NoS', `hero-speech-${pid}.json`);
 			if (statSync(path).size > 65536) return;

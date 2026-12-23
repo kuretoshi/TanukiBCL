@@ -1,5 +1,5 @@
 import type { ConnectionQuality } from './connectionQuality';
-import { AudioConnected, ClientBoolMap, SocketClientMap, numberStringMap } from '../../common/AmongUsState';
+import { AudioConnected, ClientBoolMap, Player, SocketClientMap, numberStringMap } from '../../common/AmongUsState';
 import { ILobbySettings } from '../../common/ISettings';
 import type { VoiceProcessingEffect } from './sourceFilterEffect';
 import type { TohRole, TohRoleDefinition } from '../../common/TohRole';
@@ -10,6 +10,8 @@ export interface ExtendedAudioElement extends HTMLAudioElement {
 }
 
 export interface PeerAudioNodes {
+	captionTap?: import('./obsCaptionCapture').ObsCaptionTap;
+	captionPlayer?: Player;
 	bitVoice?: ReturnType<typeof import('./bitVoiceEffect').createBitVoiceEffect>;
 	rokuroVoice?: ReturnType<typeof import('./rokuroVoice').createRokuroVoice>;
 	rokuroDestinationChanged?: boolean;

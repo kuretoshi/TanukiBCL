@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<title>BetterCrewLink OBS Captions</title>
+<style>
+	body { background: transparent; margin: 0; }
+	main { position: fixed; bottom: 8%; left: 5%; right: 5%; text-align: center;
+		font: 700 clamp(22px, 4vw, 52px)/1.35 system-ui, sans-serif; }
+	.line { display: grid; margin: .15em auto;
+		color: #202020;
+		white-space: pre-wrap; overflow-wrap: anywhere; }
+	.line-text { grid-area: 1 / 1; min-width: 0; }
+	.line-outline { -webkit-text-stroke: var(--outline-width) currentColor; }
+	.speaker:not(:empty) { margin-inline-end: .45em; }
+</style>
+<main id="captions"></main>
+<script>
+	const captions = document.getElementById('captions');
+	let previous = '';
+	function captionText(name, text) {
+		const content = document.createElement('span');
+		content.className = 'line-text';
+		if (name) {
+			const speaker = document.createElement('span');
+			speaker.className = 'speaker';
+			speaker.textContent = name;
+			content.append(speaker);
+		}
+		content.append(document.createTextNode(text));
+		return content;
+	}
+	function render(state) {
+		if (state === previous) return;
+		const data = state ? JSON.parse(state) : { lines: [] };
+		captions.style.fontFamily = data.fontFamily ? CSS.escape(data.fontFamily) + ', system-ui, sans-serif' : '';
+		captions.style.fontSize = data.fontSize ? data.fontSize + 'px' : '';
+		const colors = data.outlineColors ?? [data.outlineColor === 'black' ? 'black' : 'white'];
+		let relativeStroke = 0;
+		let pixelStroke = 0;
+		const strokeWidths = colors.map((_, index) => {
+			const width = data.outlineWidths?.[index];
+			// Text strokes are centered on the glyph edge, so a 1px ring needs a 2px stroke.
+			if (width) pixelStroke += width * 2;
+			else relativeStroke += .095;
+			return 'calc(' + relativeStroke.toFixed(3) + 'em + ' + pixelStroke + 'px)';
+		});
+		const outerStroke = strokeWidths.at(-1);
+		captions.style.lineHeight = outerStroke ? 'max(1.35em, calc(1em + ' + outerStroke + '))' : '';
+		captions.replaceChildren(...data.lines.map(({ name, color, text }) => {
+			const line = document.createElement('div');
+			line.className = 'line';
+			line.style.color = color || data.textColor;
+			// Lay down the widest stroke first, then cover its inner edge with the next color.
+			for (let index = colors.length - 1; index >= 0; index--) {
+				const outline = captionText(name, text);
+				outline.classList.add('line-outline');
+				outline.style.color = colors[index];
+				outline.style.setProperty('--outline-width', strokeWidths[index]);
+				outline.setAttribute('aria-hidden', 'true');
+				line.append(outline);
+			}
+			line.append(captionText(name, text));
+			return line;
+		}));
+		previous = state;
+	}
+	async function update() {
+		try {
+			const response = await fetch(location.pathname + '/captions', { cache: 'no-store' });
+			render(response.ok ? await response.text() : '');
+		} catch {
+			render('');
+		}
+		setTimeout(update, 150);
+	}
+	update();
+</script>

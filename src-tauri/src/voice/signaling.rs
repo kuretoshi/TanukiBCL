@@ -110,6 +110,8 @@ impl Engine {
         error_rx: &mut mpsc::Receiver<String>,
     ) -> Result<(), String> {
         let mut prefs = prefs.clone();
+        let captions = self.app.as_ref().and_then(|app| app.state::<Arc<crate::Backend>>().inner().captions());
+        mixer.lock().unwrap().captions = captions.clone();
         let mut url = tauri::Url::parse(&prefs.server_url).map_err(|e| e.to_string())?;
         url.set_scheme(if url.scheme() == "https" { "wss" } else { "ws" })
             .map_err(|_| "Invalid signaling URL")?;
@@ -334,6 +336,29 @@ impl Engine {
                     let radio_ids=radio.ids();
                     let selected_sources=sources.selected(&state,&clients);let voice_clients:serde_json::Map<String,Value>=clients.iter().filter(|(id,c)|c["clientId"].as_i64().is_some_and(|c|selected_sources.get(&c)==Some(id))).map(|(k,v)|(k.clone(),v.clone())).collect();
                     {let mut mix=mixer.lock().unwrap();mix.recordings.update(&state,&prefs,&shared,&voice_clients,(host||host_rules_known)&&access_clear,!self.controls.deafened.load(Ordering::Relaxed));mix.recordings.parrot_update(&state,&prefs,&shared,&voice_clients,&rules,&radio_ids,(host||host_rules_known)&&access_clear,!self.controls.deafened.load(Ordering::Relaxed));for id in peers.keys(){let (routing,body)=if (host||host_rules_known)&&voice_clients.contains_key(id){super::rokuro::complete(&state,clients[id]["clientId"].as_i64().unwrap_or(-1),&rules,&prefs,&shared,&radio_ids)}else{(Route::default(),None)};mix.route(id,routing);mix.body(id,body);}}
+                    if let Some(captions) = captions.as_ref().filter(|captions| captions.enabled()) {
+                        let mut mix = mixer.lock().unwrap();
+                        mix.caption_speakers.clear();
+                        if access_clear && !identity.is_null() && (host || host_rules_known) && !self.controls.deafened.load(Ordering::Relaxed) {
+                            let player_list = state["players"].as_array().into_iter().flatten();
+                            for player in player_list.filter(|p| p["disconnected"] != true) {
+                                let id = if player["isLocal"] == true { Some("local") } else {
+                                    voice_clients.iter().find(|(_, client)| client["clientId"] == player["clientId"])
+                                        .map(|(id, _)| id.as_str())
+                                };
+                                let Some(id) = id else { continue };
+                                let color = player["nosLobbyColor"].as_str().or_else(||
+                                    player["colorId"].as_u64().and_then(|id| context["playerColors"].get(id as usize))
+                                        .and_then(|colors| colors[0].as_str()));
+                                let speaker = crate::native::obs_captions::Speaker {
+                                    name: player["name"].as_str().unwrap_or("").to_owned(),
+                                    color: color.map(str::to_owned),
+                                };
+                                mix.caption_speakers.insert(id.to_owned(), speaker);
+                            }
+                        }
+                        captions.retain(&mix.caption_speakers);
+                    }
                     if super::roles::addon(&state)&&!self.controls.remote_input.load(Ordering::Relaxed){if let (Some(app),Some(me))=(&self.app,local(&state)){let status=self.status.lock().unwrap().clone();let backend=app.state::<Arc<crate::Backend>>().inner().clone();let _=backend.request("main","native:addon:sample",vec![json!({"playerId":me["id"],"rms":status.input_level.clamp(0.,1.),"active":status.talking,"host":false})],"invoke").await;}}
                     let peers_ready=peers.values().any(|p|p.connected);
                     if quality_time.elapsed()>=Duration::from_secs(3){quality_time=Instant::now();let samples=futures_util::future::join_all(peers.iter_mut().map(|(id,peer)|async move{(id.clone(),peer.sample_quality(server_ping).await)})).await;qualities=samples.into_iter().filter_map(|(id,q)|q.map(|q|(id,q))).collect();}
@@ -445,6 +470,9 @@ impl Engine {
                 enabled && !self.controls.deafened.load(Ordering::Relaxed),
             );
             if enabled {
+                if let (Some(captions), Some(speaker)) = (&mix.captions, mix.caption_speakers.get("local")) {
+                    captions.push("local", speaker, frame.iter().copied());
+                }
                 if let Some(speech) = &mix.speech {
                     speech.push("local", &frame);
                 }
