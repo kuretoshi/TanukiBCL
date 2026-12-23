@@ -59,7 +59,7 @@ export class NosVoiceRoleSender {
 	private currentPlayer = -1;
 
 	constructor(
-		private readonly descriptorPath: string,
+		private readonly descriptorPath: string | undefined,
 		private readonly discoveryPort = 57741
 	) {}
 
@@ -84,6 +84,7 @@ export class NosVoiceRoleSender {
 			nosAddonLink.sendCommand(pid, 'sample', { playerId: player.id, rms, active, version: clientVersion, host: false })
 		)
 			return;
+		if (!this.descriptorPath) return;
 		const now = Date.now();
 		this.currentPid = pid;
 		this.currentPlayer = player.id;
@@ -184,7 +185,9 @@ export function registerNosVoiceRoleBridge(
 	isMainRenderer: (senderId: number) => boolean,
 	onStateChanged?: (listener: (state: AmongUsState | undefined) => void) => () => void
 ): { close(): void } | undefined {
-	if (process.platform !== 'win32' || !process.env.LOCALAPPDATA) return;
+	const localAppData = process.platform === 'win32' ? process.env.LOCALAPPDATA : undefined;
+	if (process.platform !== 'linux' && !localAppData) return;
+	const descriptorPath = localAppData ? join(localAppData, 'TanukiBCL', 'NoS', 'voice-role.json') : undefined;
 	const closeSpeech = registerHeroSpeechBridge(ipcMain, getContext, isMainRenderer);
 	let sender: NosVoiceRoleSender | undefined;
 	function reset(): void {
@@ -198,7 +201,7 @@ export function registerNosVoiceRoleBridge(
 		if (!hasTanukiAddon(state)) reset();
 		else if (!state?.isHost) closeHostVoice();
 	});
-	registerParrotBridge(ipcMain, getContext, isMainRenderer);
+	if (localAppData) registerParrotBridge(ipcMain, getContext, isMainRenderer);
 	ipcMain.on('NOS_HOST_VOICE_SAMPLE', (event, player: unknown, rms: unknown, active: unknown) => {
 		if (!isMainRenderer(event.sender.id)) return;
 		const context = getContext();
@@ -209,7 +212,7 @@ export function registerNosVoiceRoleBridge(
 		if (!isMainRenderer(event.sender.id)) return;
 		const context = getContext();
 		if (!hasTanukiAddon(context.state)) return reset();
-		sender ??= new NosVoiceRoleSender(join(process.env.LOCALAPPDATA!, 'TanukiBCL', 'NoS', 'voice-role.json'));
+		sender ??= new NosVoiceRoleSender(descriptorPath);
 		sender.send(rms, active, context.pid, context.state);
 	});
 	return {

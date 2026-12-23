@@ -1,0 +1,28 @@
+appId: net.ottomated.crewlinkkai.beta.local
+productName: Better-CrewLinkKai
+directories:
+  output: dist-steam-deck
+files:
+  - package.json
+  - out/main/**
+  - out/preload/**
+  - out/renderer/**
+asarUnpack:
+  - "**/*.node"
+npmRebuild: false
+publish: null
+extraResources:
+  - from: steam-deck/controls.py
+    to: steam-deck/controls.py
+  - from: out/nos-reader/steam-deck
+    to: nos-reader
+    filter:
+      - "**/*"
+      - "!**/*.pdb"
+extraFiles:
+  - from: docs/steam-deck.md
+    to: SteamDeck.md
+  - from: scripts/start-steam-deck.sh
+    to: TanukiBCL
+linux:
+  executableName: TanukiBCL.bin

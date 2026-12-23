@@ -1,1 +1,2 @@
 server/debug-auth/configure-inquiry-bridge.sh text eol=lf
+scripts/start-steam-deck.sh text eol=lf

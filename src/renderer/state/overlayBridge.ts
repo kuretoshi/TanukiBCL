@@ -34,6 +34,8 @@ function overlaySignature(state: AmongUsState | undefined): string {
 				player.skinId,
 				player.visorId,
 				player.nosLobbyColor,
+				player.nosAppearanceColor,
+				player.nosAppearanceShadow,
 				player.nosPlayer?.colorR,
 				player.nosPlayer?.colorG,
 				player.nosPlayer?.colorB,
@@ -46,7 +48,7 @@ function overlaySignature(state: AmongUsState | undefined): string {
 			].join(',')
 		)
 		.join(';');
-	return `${state.mixupSabotaged}|${state.camouflaged}|${state.gameState}|${state.oldMeetingHud ? 1 : 0}|${state.mod}|${JSON.stringify(state.snrMeeting ?? null)}|${players}`;
+	return `${state.mixupSabotaged}|${state.camouflaged}|${state.gameState}|${state.oldMeetingHud ? 1 : 0}|${state.mod}|${JSON.stringify(state.snrMeeting ?? null)}|${JSON.stringify(state.nosReadStatus ?? null)}|${players}`;
 }
 
 function sendGameState(): void {

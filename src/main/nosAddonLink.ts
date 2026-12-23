@@ -1,13 +1,37 @@
 import { Socket } from 'node:net';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { addonLinkPort, validAddonProfile, type AddonProfile } from '../common/AddonLink';
+import { amongUsProtonLocalAppData, linuxLoopbackListeners, linuxProtonSession } from './linuxGame';
+
+type Endpoint = { pid: number; port: number };
+
+function readEndpoint(path: string, pid: number, now: number): Endpoint | undefined {
+	try {
+		if (statSync(path).size > 4096) return;
+		const d = JSON.parse(readFileSync(path, 'utf8'));
+		if (
+			d.protocol === 1 &&
+			d.pid === pid &&
+			Number.isInteger(d.port) &&
+			d.port > 0 &&
+			d.port <= 65535 &&
+			Number.isSafeInteger(d.unixMs) &&
+			now - d.unixMs <= 2500 &&
+			d.unixMs <= now + 100
+		)
+			return { pid, port: d.port };
+	} catch {
+		/* Old addon, lobby transition or descriptor replacement. */
+	}
+}
 
 // One bounded loopback stream per selected Among Us process. No microphone audio
 // is carried here: this is role state, level samples and recognition results only.
 export class NosAddonLink {
 	private pid = 0;
+	private addonPid = 0;
 	private scope = '';
 	private port = 0;
 	private socket?: Socket;
@@ -38,10 +62,11 @@ export class NosAddonLink {
 		if (!pid) return;
 		const now = Date.now();
 		const memoryPort = addonLinkPort(marker);
-		const port = memoryPort ?? this.discover(now);
-		if (port && port !== this.port) {
+		const endpoint = memoryPort ? { pid, port: memoryPort } : this.discover(now);
+		if (endpoint && (endpoint.port !== this.port || endpoint.pid !== this.addonPid)) {
 			this.disconnect();
-			this.port = port;
+			this.port = endpoint.port;
+			this.addonPid = endpoint.pid;
 			this.nextAttempt = 0;
 		}
 		if (this.port && !this.socket && now >= this.nextAttempt) this.connect();
@@ -68,27 +93,35 @@ export class NosAddonLink {
 	sendCommand(pid: number, kind: 'sample' | 'ready' | 'word' | 'parrot', fields: Record<string, unknown>): boolean {
 		return !!this.current(pid) && this.send(kind, fields);
 	}
-	private discover(now: number): number | undefined {
-		if (now < this.nextDiscovery) return this.port || undefined;
+	private discover(now: number): Endpoint | undefined {
+		if (now < this.nextDiscovery) return;
 		this.nextDiscovery = now + 500;
-		try {
-			if (!process.env.LOCALAPPDATA) return;
+		if (process.env.LOCALAPPDATA) {
 			const path = join(process.env.LOCALAPPDATA, 'TanukiBCL', 'NoS', `addon-link-${this.pid}.json`);
-			if (statSync(path).size > 4096) return;
-			const d = JSON.parse(readFileSync(path, 'utf8'));
-			if (
-				d.protocol === 1 &&
-				d.pid === this.pid &&
-				Number.isInteger(d.port) &&
-				d.port > 0 &&
-				d.port <= 65535 &&
-				Number.isSafeInteger(d.unixMs) &&
-				now - d.unixMs <= 2500 &&
-				d.unixMs <= now + 100
-			)
-				return d.port;
+			const endpoint = readEndpoint(path, this.pid, now);
+			if (endpoint) return endpoint;
+		}
+		if (process.platform !== 'linux') return;
+		const proton = linuxProtonSession(this.pid);
+		const directory = join(amongUsProtonLocalAppData(proton?.prefix), 'TanukiBCL', 'NoS');
+		try {
+			const descriptors = readdirSync(directory, { withFileTypes: true });
+			// Wine can keep the listening descriptor in the server for this prefix.
+			const listeners = linuxLoopbackListeners(this.pid, proton?.serverPid);
+			const matching = descriptors.flatMap((file) => {
+				if (!file.isFile()) return [];
+				const id = /^addon-link-([1-9]\d{0,9})\.json$/.exec(file.name)?.[1];
+				const endpoint = id ? readEndpoint(join(directory, file.name), Number(id), now) : undefined;
+				return endpoint && listeners.has(endpoint.port) ? [endpoint] : [];
+			});
+			if (matching.length === 1) return matching[0];
 		} catch {
-			/* Old addon, lobby transition or descriptor replacement. */
+			/* No compatible addon is running in the Proton prefix yet. */
+		}
+		if (this.port) {
+			this.disconnect();
+			this.port = 0;
+			this.addonPid = 0;
 		}
 	}
 	private connect(): void {
@@ -100,7 +133,7 @@ export class NosAddonLink {
 		socket.unref();
 		socket.setTimeout(2000);
 		socket.on('connect', () =>
-			socket.write(JSON.stringify({ kind: 'hello', protocol: 1, pid: this.pid, nonce: this.nonce }) + '\n')
+			socket.write(JSON.stringify({ kind: 'hello', protocol: 1, pid: this.addonPid, nonce: this.nonce }) + '\n')
 		);
 		socket.on('data', (bytes) => this.receive(bytes));
 		socket.on('timeout', () => socket.destroy());
@@ -132,7 +165,7 @@ export class NosAddonLink {
 			if (
 				h?.kind !== 'hello' ||
 				h.protocol !== 1 ||
-				h.pid !== this.pid ||
+				h.pid !== this.addonPid ||
 				h.nonce !== this.nonce ||
 				!/^[a-f0-9]{32}$/.test(h.session ?? '')
 			)
@@ -141,7 +174,7 @@ export class NosAddonLink {
 			this.nextPoll = 0;
 			return;
 		}
-		if (!validAddonProfile(value, this.pid, this.session, this.profile?.sequence ?? 0, Date.now())) return;
+		if (!validAddonProfile(value, this.addonPid, this.session, this.profile?.sequence ?? 0, Date.now())) return;
 		if (
 			(this.phase && value.phase !== this.phase) ||
 			(this.localPlayer !== undefined && value.localPlayer !== this.localPlayer)
@@ -156,7 +189,7 @@ export class NosAddonLink {
 				...fields,
 				kind,
 				protocol: 1,
-				pid: this.pid,
+				pid: this.addonPid,
 				session: this.session,
 				sequence: ++this.sequence,
 				unixMs: Date.now(),
@@ -176,6 +209,7 @@ export class NosAddonLink {
 	close(): void {
 		this.disconnect();
 		this.pid = 0;
+		this.addonPid = 0;
 		this.scope = '';
 		this.port = 0;
 		this.nextDiscovery = 0;

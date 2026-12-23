@@ -14,6 +14,8 @@ const script = `${bundle.outputFiles.find(file => file.path.endsWith('.js')).tex
 (async () => {
   const pixels = new Uint8ClampedArray([255,0,0,128, 0,255,0,255, 0,0,0,255, 0,0,255,0]);
   avatars.tintNosAvatar(pixels, '#17df49');
+  const shadowPixel = new Uint8ClampedArray([0,0,255,255]);
+  avatars.tintNosAvatar(shadowPixel, '#17df49', '#513db3');
   const samples = [];
   for (const alive of [true, false]) for (const color of ['#17df49', '#ee33bb']) {
     const url = await avatars.getNosAvatar(alive, color);
@@ -31,7 +33,7 @@ const script = `${bundle.outputFiles.find(file => file.path.endsWith('.js')).tex
     }
     samples.push({ alive, color, matching, dominant: Object.entries(palette).sort((a,b) => b[1]-a[1]).slice(0, 6), url });
   }
-  return { pixels: [...pixels], samples };
+  return { pixels: [...pixels], shadowPixel: [...shadowPixel], samples };
 })()`;
 const runner = resolve(directory, 'runner.cjs');
 await writeFile(runner, `const { app, BrowserWindow } = require('electron');
@@ -48,6 +50,7 @@ assert.equal(result.status, 0, result.stdout + result.stderr + String(result.err
 const output = JSON.parse(result.stdout.split(/\r?\n/).find(line => line.startsWith('RESULT:')).slice(7));
 assert.deepEqual(output.pixels.slice(0, 12), [23,223,73,128, 154,202,213,255, 0,0,0,255]);
 assert.equal(output.pixels[15], 0);
+assert.deepEqual(output.shadowPixel, [81,61,179,255], 'The NoS shadow color is independent of the body color');
 for (const sample of output.samples) {
   await writeFile(resolve(directory, `${sample.alive ? 'alive' : 'ghost'}-${sample.color.slice(1)}.png`), Buffer.from(sample.url.split(',')[1], 'base64'));
   assert.ok(sample.matching > 100, JSON.stringify({ ...sample, url: undefined }));

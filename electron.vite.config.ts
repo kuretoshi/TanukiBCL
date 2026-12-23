@@ -29,6 +29,7 @@ export default defineConfig({
 				input: {
 					index: resolve(__dirname, 'src/main/index.ts'),
 					snrCosmeticsWorker: resolve(__dirname, 'src/main/snrCosmeticsWorker.ts'),
+					steamDeckSpeechWorker: resolve(__dirname, 'src/main/steamDeckSpeechWorker.ts'),
 				},
 			},
 		},

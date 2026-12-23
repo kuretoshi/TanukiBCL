@@ -5,8 +5,11 @@ import playerMask from '../../../static/images/generate/player.png';
 import ghostMask from '../../../static/images/generate/ghost.png';
 
 /** Same RGB mask convention as the generated avatars, with a published NoS body color. */
-export function tintNosAvatar(data: Uint8ClampedArray, hex: string): void {
+export function tintNosAvatar(data: Uint8ClampedArray, hex: string, shadowHex?: string): void {
 	const body = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16));
+	const shadow = shadowHex
+		? [1, 3, 5].map((start) => parseInt(shadowHex.slice(start, start + 2), 16))
+		: body.map((channel) => channel * 0.6);
 	const visor = [154, 202, 213];
 	for (let i = 0; i < data.length; i += 4) {
 		const r = data[i],
@@ -24,8 +27,7 @@ export function tintNosAvatar(data: Uint8ClampedArray, hex: string): void {
 		const green = r > g && r > b ? Math.max(0, (g - r * (16 / 255)) / (1 - 16 / 255)) : g;
 		const blue = r > g && r > b ? Math.max(0, (b - r * (16 / 255)) / (1 - 16 / 255)) : b;
 		for (let channel = 0; channel < 3; channel++) {
-			const shadow = body[channel] * 0.6;
-			const painted = shadow * (blue / 255) * (1 - r / 255) + body[channel] * (r / 255);
+			const painted = shadow[channel] * (blue / 255) * (1 - r / 255) + body[channel] * (r / 255);
 			data[i + channel] = Math.round(painted * (1 - green / 255) + visor[channel] * (green / 255));
 		}
 	}
@@ -34,8 +36,8 @@ export function tintNosAvatar(data: Uint8ClampedArray, hex: string): void {
 const templates = new Map<boolean, Promise<ImageData>>();
 const colored = new Map<string, Promise<string>>();
 
-export function getNosAvatar(isAlive: boolean, color: string): Promise<string> {
-	const key = `${isAlive}:${color}`;
+export function getNosAvatar(isAlive: boolean, color: string, shadow?: string): Promise<string> {
+	const key = `${isAlive}:${color}:${shadow}`;
 	const cached = colored.get(key);
 	if (cached) return cached;
 	if (!templates.has(isAlive)) {
@@ -68,7 +70,7 @@ export function getNosAvatar(isAlive: boolean, color: string): Promise<string> {
 			const context = canvas.getContext('2d');
 			if (!context) throw new Error('Canvas unavailable');
 			const image = new ImageData(new Uint8ClampedArray(template.data), template.width, template.height);
-			tintNosAvatar(image.data, color);
+			tintNosAvatar(image.data, color, shadow);
 			context.putImageData(image, 0, 0);
 			return canvas.toDataURL('image/png');
 		})
@@ -82,13 +84,13 @@ export function getNosAvatar(isAlive: boolean, color: string): Promise<string> {
 	return result;
 }
 
-export function useNosAvatar(isAlive: boolean, color?: string): string | undefined {
+export function useNosAvatar(isAlive: boolean, color?: string, shadow?: string): string | undefined {
 	const [result, setResult] = useState<{ key: string; url: string }>();
-	const key = `${isAlive}:${color}`;
+	const key = `${isAlive}:${color}:${shadow}`;
 	useEffect(() => {
 		if (!color) return;
 		let active = true;
-		void getNosAvatar(isAlive, color)
+		void getNosAvatar(isAlive, color, shadow)
 			.then((url) => {
 				if (active) setResult({ key, url });
 			})
@@ -98,6 +100,6 @@ export function useNosAvatar(isAlive: boolean, color?: string): string | undefin
 		return () => {
 			active = false;
 		};
-	}, [isAlive, color, key]);
+	}, [isAlive, color, shadow, key]);
 	return result?.key === key ? result.url : undefined;
 }

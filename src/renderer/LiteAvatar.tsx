@@ -14,7 +14,7 @@ import liteVisorImage from '../../static/images/lite/visor.png';
 import { Player } from '../common/AmongUsState';
 import { SocketConfig } from '../common/ISettings';
 import { ModsType } from '../common/Mods';
-import { nosColorHex } from '../common/NosSnapshot';
+import { nosDisplayColor } from '../common/NosSnapshot';
 
 const defaultPlayerColors = [
 	['#C51111', '#7A0838'],
@@ -98,7 +98,7 @@ const LiteAvatar: React.FC<LiteAvatarProps> = function ({
 	const hasDisplayOutfit = player.currentOutfit > 0 && player.currentOutfit <= 10;
 	const displayColor = hasDisplayOutfit && player.appearanceColorId >= 0 ? player.appearanceColorId : player.colorId;
 	const liteColor =
-		(mod === 'NoS' && (player.nosLobbyColor ?? nosColorHex(player.nosPlayer))) ||
+		(mod === 'NoS' && nosDisplayColor(player)) ||
 		colorPalette?.[0] ||
 		defaultPlayerColors[displayColor]?.[0] ||
 		'#6b7280';

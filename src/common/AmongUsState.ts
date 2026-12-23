@@ -120,6 +120,8 @@ export interface Player {
 	/** Host-confirmed TOH faction flag; never a substitute role name. */
 	tohImpostor?: boolean;
 	nosLobbyColor?: string;
+	nosAppearanceColor?: string;
+	nosAppearanceShadow?: string;
 	isImpostor: boolean;
 	isThirdParty: boolean;
 	isDead: boolean;

@@ -17,7 +17,7 @@ import {
 	canHearNosImpostorRadio,
 	canHearNosJackalRadio,
 	isNosRadioData,
-	nosColorHex,
+	nosDisplayColor,
 	canUseNosRadio,
 	canReceiveNosRadio,
 } from '../../common/NosSnapshot';
@@ -311,6 +311,11 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 		ipcRenderer.on(IpcRendererMessages.JACKAL_RADIO, this.onJackalRadioKey);
 		this.unsubscribers.push(() => ipcRenderer.off(IpcRendererMessages.JACKAL_RADIO, this.onJackalRadioKey));
 		this.unsubscribers.push(() => ipcRenderer.off(IpcRendererMessages.IMPOSTOR_RADIO, this.onImpostorRadioKey));
+		if (this.deckControls) {
+			ipcRenderer.on(IpcRendererMessages.REFRESH_VOICE, this.refreshVoice);
+			this.unsubscribers.push(() => ipcRenderer.off(IpcRendererMessages.REFRESH_VOICE, this.refreshVoice));
+			this.publishDeckVoiceState();
+		}
 
 		this.onGameStore();
 	}
@@ -357,6 +362,7 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 		this.prev = emptyPrev();
 		this.snapshot = preserveError && lastError ? { ...EMPTY_SNAPSHOT, error: lastError } : EMPTY_SNAPSHOT;
 		this.emit('change');
+		this.publishDeckVoiceState();
 	}
 
 	enableRemoteVoice = (): void => {
@@ -431,6 +437,21 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 
 	toggleDeafen = (): void => this.audio.toggleDeafen();
 
+	private readonly deckControls = new URLSearchParams(window.location?.search).get('deckControls') === '1';
+
+	private refreshVoice = (): void => this.reconnectToServer(SettingsStore.store.serverURL);
+
+	private publishDeckVoiceState(): void {
+		if (!this.deckControls) return;
+		const { muted, deafened, connected } = this.snapshot;
+		ipcRenderer.send(IpcMessages.STEAM_DECK_VOICE_STATE, {
+			ready: this.started && !!this.audio.outboundStream,
+			muted,
+			deafened,
+			connected,
+		});
+	}
+
 	private onImpostorRadioKey = (_: unknown, pressing: boolean): void => {
 		this.setImpostorRadio(pressing);
 	};
@@ -477,6 +498,9 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 		if (!changed) return;
 		this.snapshot = { ...this.snapshot, ...partial };
 		this.emit('change');
+		if (partial.muted !== undefined || partial.deafened !== undefined || partial.connected !== undefined) {
+			this.publishDeckVoiceState();
+		}
 
 		if (Object.keys(partial).some((key) => OVERLAY_VOICE_KEYS.includes(key as keyof VoiceSnapshot))) {
 			this.publishOverlayVoiceState();
@@ -1797,7 +1821,7 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 					// NoS snapshots can disappear between rounds; OBS still needs both fallback colors.
 					realColor: playerColors[player.colorId] ?? DEFAULT_PLAYERCOLORS[0],
 					...(state.mod === 'NoS'
-						? { nosColor: player.nosLobbyColor ?? nosColorHex(player.nosPlayer) }
+						? { nosColor: nosDisplayColor(player) }
 						: {
 								colorId: player.colorId,
 								shiftedColor: player.shiftedColor,

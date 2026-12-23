@@ -6,6 +6,7 @@ import { GamePlatform } from '../common/GamePlatform';
 import { ILobbySettings, ISettings } from '../common/ISettings';
 import { pushToTalkOptions } from '../common/pushToTalkOptions';
 import { voiceEffectDefinitions } from '../common/VoiceEffectTuning';
+import { defaultVoiceServerUrl } from '../common/voiceServerUrl';
 
 export { pushToTalkOptions };
 
@@ -528,7 +529,7 @@ function assignPath(target: Record<string, unknown>, path: string, value: unknow
 	cursor[segments[segments.length - 1]] = value;
 }
 
-function currentSettings(): ISettings {
+export function currentSettings(): ISettings {
 	if (unsavedSettings.size === 0) return settingsStore.store;
 	const merged = { ...settingsStore.store } as unknown as Record<string, unknown>;
 	for (const [key, value] of unsavedSettings) {
@@ -550,20 +551,31 @@ function broadcastSettings(): void {
 
 export function initSettingsIpc(): void {
 	ipcMain.handle('settings:get', () => currentSettings());
-	ipcMain.on('settings:set', (_event, key: string, value: unknown, persist = true) => {
-		if (persist) {
-			unsavedSettings.delete(key);
-			settingsStore.set(key as never, value as never);
-		} else {
-			unsavedSettings.set(key, value);
-		}
-		broadcastSettings();
-	});
+	ipcMain.on('settings:set', (_event, key: string, value: unknown, persist = true) => setSetting(key, value, persist));
 	ipcMain.on('settings:clear', () => {
 		unsavedSettings.clear();
 		settingsStore.clear();
 		broadcastSettings();
 	});
+}
+
+export function setSetting(key: string, value: unknown, persist = true): void {
+	if (persist) {
+		unsavedSettings.delete(key);
+		settingsStore.set(key as never, value as never);
+	} else {
+		unsavedSettings.set(key, value);
+	}
+	broadcastSettings();
+}
+
+export function setVoiceServer(serverURL: string): void {
+	const previous = currentSettings();
+	const serverURLs = [...new Set([defaultVoiceServerUrl, ...previous.serverURLs, previous.serverURL, serverURL])];
+	settingsStore.store = { ...settingsStore.store, serverURL, serverURLs };
+	unsavedSettings.delete('serverURL');
+	unsavedSettings.delete('serverURLs');
+	broadcastSettings();
 }
 
 export default settingsStore;

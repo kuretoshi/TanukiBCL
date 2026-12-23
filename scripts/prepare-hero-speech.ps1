@@ -3,7 +3,7 @@ $heroRoot = Split-Path $PSScriptRoot -Parent
 $heroCache = Join-Path $heroRoot '.cache/hero-speech'
 $heroAssets = Join-Path $heroRoot 'src/renderer/public/speech'
 New-Item -ItemType Directory -Path $heroCache, $heroAssets -Force | Out-Null
-$heroTar = Join-Path $env:SystemRoot 'System32/tar.exe'
+$heroTar = if ($env:SystemRoot) { Join-Path $env:SystemRoot 'System32/tar.exe' } else { (Get-Command tar -ErrorAction Stop).Source }
 function Get-HeroAsset([string]$Name, [string]$Url, [string]$Sha256) {
     $heroFile = Join-Path $heroCache $Name
     if (!(Test-Path -LiteralPath $heroFile)) { Invoke-WebRequest -Uri $Url -OutFile $heroFile }

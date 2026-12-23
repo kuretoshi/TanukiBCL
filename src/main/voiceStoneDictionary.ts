@@ -6,6 +6,7 @@ import {
 	parseVoiceStoneDictionary,
 	type VoiceStoneDictionary,
 } from '../common/VoiceStoneDictionary';
+import { amongUsProtonLocalAppData } from './linuxGame';
 
 export class VoiceStoneDictionaryStore {
 	constructor(private directory: string) {}
@@ -50,6 +51,12 @@ export class VoiceStoneDictionaryStore {
 	}
 }
 
-export const voiceStoneDictionary = new VoiceStoneDictionaryStore(
-	process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'TanukiBCL') : ''
-);
+function dictionaryDirectory(): string {
+	if (process.platform === 'linux') {
+		// NoS uses the regular Among Us prefix. SNR has its own prefix.
+		return join(amongUsProtonLocalAppData(), 'TanukiBCL');
+	}
+	return process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'TanukiBCL') : '';
+}
+
+export const voiceStoneDictionary = new VoiceStoneDictionaryStore(dictionaryDirectory());

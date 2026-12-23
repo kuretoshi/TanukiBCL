@@ -8,8 +8,10 @@ import Store from 'electron-store';
 import { ISettings } from '../common/ISettings';
 import { getVariantStoreName } from '../common/appVariant';
 import { IpcHandlerMessages, IpcMessages, IpcRendererMessages, IpcSyncMessages } from '../common/ipc-messages';
+import { getSteamDeckCommand } from './steamDeck';
 
 const store = new Store<ISettings>({ name: getVariantStoreName() });
+const steamDeckMode = getSteamDeckCommand() !== undefined;
 
 let readingGame = false;
 export let gameReader: GameReader;
@@ -78,6 +80,8 @@ ipcMain.on(IpcSyncMessages.GET_INITIAL_STATE, (event) => {
 	}
 	event.returnValue = gameReader.lastState;
 });
+
+ipcMain.handle(IpcSyncMessages.GET_INITIAL_STATE, () => (readingGame ? gameReader.lastState : null));
 
 ipcMain.handle(IpcMessages.REQUEST_MOD, () => {
 	return gameReader?.loadedMod.id ?? 'NONE';
@@ -173,7 +177,7 @@ ipcMain.handle(IpcHandlerMessages.START_HOOK, async (event) => {
 				}
 			});
 
-			keyboardWatcher.start();
+			if (!steamDeckMode) keyboardWatcher.start();
 		} catch (error) {
 			console.error('Keyboard watcher failed to start:', error);
 		}
@@ -200,7 +204,7 @@ ipcMain.handle(IpcHandlerMessages.START_HOOK, async (event) => {
 		};
 
 		// Read game memory
-		let gotError = false;
+		let previousError = '';
 		const frame = async () => {
 			let err: string | null = null;
 			try {
@@ -235,13 +239,14 @@ ipcMain.handle(IpcHandlerMessages.START_HOOK, async (event) => {
 			}
 			if (err) {
 				// readingGame = false;
-				gotError = true;
+				if (steamDeckMode && err !== previousError) console.warn('Steam Deck game reader:', err);
+				previousError = err;
 				sendToRenderer(event.sender, IpcRendererMessages.ERROR, err);
 				setTimeout(frame, 7500);
 			} else {
-				if (gotError) {
+				if (previousError) {
 					sendToRenderer(event.sender, IpcRendererMessages.ERROR, '');
-					gotError = false;
+					previousError = '';
 				}
 
 				setTimeout(frame, 1000 / 5);

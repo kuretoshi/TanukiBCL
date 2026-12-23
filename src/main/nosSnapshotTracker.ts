@@ -76,7 +76,12 @@ export class NosSnapshotTracker {
 		this.message = `${reason}（読み取り位置を再取得します）`;
 	}
 
-	update(pid: number, session: string, read: (address: number, size: number) => Buffer): NosSnapshot | undefined {
+	update(
+		pid: number,
+		session: string,
+		read: (address: number, size: number) => Buffer,
+		canResolve = true
+	): NosSnapshot | undefined {
 		if (pid !== this.pid) {
 			this.reset();
 			this.pid = pid;
@@ -86,12 +91,14 @@ export class NosSnapshotTracker {
 			this.retryDelay = NosSnapshotTracker.initialRetryDelay;
 			if (!this.layout) this.retryAt = 0;
 		}
-		if (!this.layout && !this.pending && Date.now() >= this.retryAt) {
+		if (!this.layout && !this.pending && !canResolve)
+			this.message = 'NoSスナップショットの取得はタヌキ丼の接続待ちです。';
+		if (!this.layout && !this.pending && canResolve && Date.now() >= this.retryAt) {
 			this.pending = true;
 			const request = ++this.request;
 			this.message = this.lastFailure
 				? `${this.lastFailure}（読み取り位置を自動再取得中）`
-				: 'NoSスナップショットの公開を有効化中…';
+				: 'NoSスナップショットの読み取り位置を確認中…';
 			void this.resolve(pid)
 				.then((layout) => {
 					if (request !== this.request) return;

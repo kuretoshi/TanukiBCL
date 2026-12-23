@@ -92,6 +92,14 @@ export function nosColorHex(player?: Pick<NosPlayerData, 'colorR' | 'colorG' | '
 	);
 }
 
+export function nosDisplayColor(player?: {
+	nosLobbyColor?: string;
+	nosAppearanceColor?: string;
+	nosPlayer?: NosPlayerData;
+}): string | undefined {
+	return player?.nosLobbyColor ?? player?.nosAppearanceColor ?? nosColorHex(player?.nosPlayer);
+}
+
 /** Match the published color to the generated avatar palette, allowing byte rounding. */
 export function findNosColorIndex(player: NosPlayerData | undefined, palette: string[][]): number {
 	const hex = nosColorHex(player);

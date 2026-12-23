@@ -20,7 +20,7 @@ import IconButton from '@mui/material/IconButton';
 import Grid from '@mui/material/Grid';
 import { ModsType } from '../../common/Mods';
 import { PlayerColorContext } from '../state/contexts';
-import { findNosColorIndex, nosColorHex } from '../../common/NosSnapshot';
+import { findNosColorIndex, nosDisplayColor } from '../../common/NosSnapshot';
 import { useNosAvatar } from '../lib/nosAvatar';
 
 const useStyles = () => ({
@@ -71,6 +71,7 @@ export interface CanvasProps {
 	borderColor: string;
 	color: number;
 	nosColor?: string;
+	nosShadow?: string;
 	nosSkin?: string;
 	nosHat?: string;
 	nosHatBack?: string;
@@ -258,7 +259,8 @@ const Avatar: React.FC<AvatarProps> = function ({
 			nosHatBack={mod === 'NoS' && showHat !== false ? player.nosCosmetics?.hatBack : undefined}
 			nosVisor={mod === 'NoS' && showHat !== false ? player.nosCosmetics?.visor : undefined}
 			nosBodyMask={mod === 'NoS' && showHat !== false ? player.nosCosmetics?.bodyMask : undefined}
-			nosColor={mod === 'NoS' ? (player.nosLobbyColor ?? nosColorHex(player.nosPlayer)) : undefined}
+			nosColor={mod === 'NoS' ? nosDisplayColor(player) : undefined}
+			nosShadow={mod === 'NoS' ? player.nosAppearanceShadow : undefined}
 			hat={showHat === false ? '' : displayHat}
 			visor={showHat === false ? '' : displayVisor}
 			hat2={showHat === false ? '' : displayHat2}
@@ -420,6 +422,7 @@ const Canvas = React.memo(function Canvas({
 	borderColor,
 	color,
 	nosColor,
+	nosShadow,
 	nosSkin,
 	nosHat,
 	nosHatBack,
@@ -429,7 +432,7 @@ const Canvas = React.memo(function Canvas({
 	onClick,
 	mod,
 }: CanvasProps) {
-	const nosAvatar = useNosAvatar(isAlive, nosColor);
+	const nosAvatar = useNosAvatar(isAlive, nosColor, nosShadow);
 	const bodyMask = useNosBodyMask(isAlive ? nosBodyMask : undefined);
 	const hatsLoaded = useHatsLoaded();
 	const hatImg = useMemo(() => {

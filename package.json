@@ -74,6 +74,8 @@
 		"predev": "install-electron && node scripts/prepare-hero-speech.mjs",
 		"dev": "electron-vite dev",
 		"typecheck": "tsc --noEmit",
+		"test:steam-deck": "node scripts/test-steam-deck.mjs",
+		"dist:decky": "node scripts/package-decky.mjs",
 		"test:upstream": "node scripts/test-upstream-fixes.mjs",
 		"verify:esm": "node scripts/verify-esm.mjs",
 		"verify:native": "node scripts/verify-native-deps.mjs source",
@@ -82,6 +84,7 @@
 		"dist:32": "node scripts/prepare-hero-speech.mjs && powershell -File scripts/build-snr-reader.ps1 && powershell -File scripts/build-nos-reader.ps1 && electron-vite build && electron-builder --win --ia32",
 		"dist:64": "node scripts/prepare-hero-speech.mjs && npm run dist",
 		"dist:linux": "node scripts/prepare-hero-speech.mjs && electron-vite build && electron-builder --linux --x64",
+		"dist:steam-deck": "node scripts/prepare-hero-speech.mjs --required && dotnet publish tools/TbclSnapshotReader/TbclSnapshotReader.csproj -c Release -r win-x64 --self-contained false -o out/nos-reader/steam-deck && electron-vite build && electron-builder --linux --x64 --dir --config electron-builder-steam-deck.yml --publish never && node scripts/package-steam-deck.mjs",
 		"publish": "node scripts/prepare-hero-speech.mjs && npm run dist && electron-builder --win --x64 --publish always",
 		"publish:linux": "node scripts/prepare-hero-speech.mjs && electron-vite build && electron-builder --x64 --linux --publish always",
 		"compile": "electron-vite build",
@@ -115,6 +118,8 @@
 		"vdf-parser": "1.2.1"
 	},
 	"devDependencies": {
+		"@decky/api": "1.2.0",
+		"@decky/ui": "5.0.4",
 		"@emotion/react": "11.14.0",
 		"@emotion/styled": "11.14.1",
 		"@eslint/js": "9.39.5",
@@ -138,6 +143,7 @@
 		"eslint-plugin-react": "7.37.5",
 		"eslint-plugin-react-hooks": "7.1.1",
 		"i18next": "26.4.2",
+		"jszip": "3.10.1",
 		"path-browserify": "1.0.1",
 		"path-intersection": "4.1.0",
 		"prettier": "3.9.6",

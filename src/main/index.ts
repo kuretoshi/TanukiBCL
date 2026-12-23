@@ -27,6 +27,9 @@ import { registerNosVoiceRoleBridge } from './nosVoiceRoleBridge';
 import { nosAddonLink } from './nosAddonLink';
 import { GenerateHat } from './avatarGenerator';
 import { getAppArgs } from './args';
+import { getSteamDeckCommand, launchSteamDeckGame } from './steamDeck';
+import { watchGamescopeOverlay } from './gamescopeOverlay';
+import { startSteamDeckControls } from './steamDeckControls';
 import { findSnrCosmeticFile, SnrCosmeticPart } from './snrCosmetics';
 import { findSnrBundledCosmetic } from './snrBundleCosmeticsClient';
 import {
@@ -38,6 +41,9 @@ import {
 	getLogFilePaths,
 } from './logger';
 const args = getAppArgs();
+const steamDeckCommand = getSteamDeckCommand();
+const steamDeckMode = steamDeckCommand !== undefined;
+const gamescopeOverlay = steamDeckMode && process.env.BETTERCREWLINK_GAMESCOPE_OVERLAY === '1';
 const debugLoggingAtStartup = !!isDebugLoggingEnabled();
 
 const isDevelopment = !app.isPackaged;
@@ -46,7 +52,7 @@ const appVersion: string = rawAppVersion;
 const displayAppVersion: string = rawAppVersion === '3.1.6-20' ? '3.1.6-2' : rawAppVersion;
 const isLiteApp =
 	process.env.BETTERCREWLINK_LITE === '1' || /lite/i.test(process.execPath) || /lite/i.test(app.getName());
-const devTools = !isLiteApp && args.devtools !== false && (isDevelopment || args.dev === 1);
+const devTools = !steamDeckMode && !isLiteApp && args.devtools !== false && (isDevelopment || args.dev === 1);
 const appDisplayName = isLiteApp ? 'タヌキのベタクルLite' : 'タヌキのベタクル';
 const internalAppName = isLiteApp ? 'TanukiBCLLite' : 'TanukiBCL';
 app.setName(appDisplayName);
@@ -226,6 +232,10 @@ async function checkForUpdates() {
 		sendAutoUpdaterError(new Error('開発モードではアップデートを確認できません。配布版で確認してください。'));
 		return;
 	}
+	if (process.platform === 'linux' && !process.env.APPIMAGE) {
+		sendAutoUpdaterError(new Error('この配布形式では、新しいアーカイブを展開して更新してください。'));
+		return;
+	}
 	checkingForUpdates = true;
 	acceptedUpdateInfo = null;
 	sendAutoUpdaterState({ state: 'checking' });
@@ -247,6 +257,7 @@ function loadView(window: BrowserWindow, view: string) {
 		lite: isLiteApp ? '1' : '0',
 		debugVoice: voiceDebugEnabled ? '1' : '0',
 	});
+	if (gamescopeOverlay && view === 'app') query.set('deckControls', '1');
 	const base =
 		isDevelopment && process.env.ELECTRON_RENDERER_URL ? process.env.ELECTRON_RENDERER_URL : 'app://bundle/index.html';
 	void window.loadURL(base + '?' + query.toString());
@@ -276,9 +287,16 @@ function createMainWindow() {
 			preload: preload(),
 		},
 	});
+	if (gamescopeOverlay) {
+		startSteamDeckControls(window.webContents, () => ({
+			pid: gameReader?.pid ?? 0,
+			state: gameReader?.amongUs ? gameReader.lastState : undefined,
+		}));
+	}
 	mainWindowState.manage(window);
 	registerWindowLogging(window, 'main');
 	window.once('ready-to-show', () => {
+		if (steamDeckMode) return;
 		if (args['center-window'] === true) {
 			const area = screen.getPrimaryDisplay().workArea;
 			const [width, height] = window.getSize();
@@ -483,11 +501,11 @@ function createPlayerHistoryWindow(): BrowserWindow {
 	return window;
 }
 
-function createOverlay() {
+function createOverlay(gamescope = false) {
+	const bounds = gamescope ? screen.getPrimaryDisplay().bounds : { width: 400, height: 300 };
 	const overlay = new BrowserWindow({
 		title: `${appDisplayName} Overlay`,
-		width: 400,
-		height: 300,
+		...bounds,
 		webPreferences: {
 			contextIsolation: true,
 			nodeIntegration: false,
@@ -514,7 +532,8 @@ function createOverlay() {
 
 	loadView(overlay, 'overlay');
 	overlay.setIgnoreMouseEvents(true);
-	overlayWindow.attachTo(overlay, overlayTargetName);
+	if (gamescope) overlay.once('ready-to-show', () => watchGamescopeOverlay(overlay));
+	else overlayWindow.attachTo(overlay, overlayTargetName);
 	overlay.setBackgroundColor('#00000000');
 	return overlay;
 }
@@ -662,6 +681,11 @@ if (!gotTheLock) {
 
 	// create main BrowserWindow when electron is ready
 	app.whenReady().then(async () => {
+		if (steamDeckCommand && (!steamDeckCommand[0] || steamDeckCommand[0] === '%command%')) {
+			dialog.showErrorBox(appDisplayName, 'Steam の起動オプションを「--steam-deck -- %command%」で終えてください。');
+			app.quit();
+			return;
+		}
 		protocol.handle('nos-cosmetic', async (request) => {
 			if (isLiteApp) return new Response(null, { status: 404 });
 			const url = new URL(request.url);
@@ -752,6 +776,30 @@ if (!gotTheLock) {
 		);
 		initSettingsIpc();
 		global.mainWindow = createMainWindow();
+		if (steamDeckCommand) {
+			let game: ReturnType<typeof launchSteamDeckGame>;
+			try {
+				game = launchSteamDeckGame(steamDeckCommand);
+			} catch (error) {
+				console.error('Steam command failed:', error);
+				dialog.showErrorBox(appDisplayName, String(error));
+				app.quit();
+				return;
+			}
+			game.once('error', (error) => {
+				console.error('Steam command failed:', error);
+				dialog.showErrorBox(appDisplayName, error.message);
+				app.quit();
+			});
+			game.once('exit', (code, signal) => {
+				if (code !== 0) console.warn('Steam command exited:', code, signal);
+				app.quit();
+			});
+			app.once('will-quit', () => {
+				if (game.pid && game.exitCode === null && game.signalCode === null) game.kill();
+			});
+			return;
+		}
 		if (isDevelopment && (voiceDebugEnabled || isDebugLoggingEnabled())) global.debugWindow = createDebugWindow();
 		notifySettingsWindowPresence();
 
@@ -764,6 +812,7 @@ if (!gotTheLock) {
 	});
 
 	app.on('second-instance', () => {
+		if (steamDeckMode) return;
 		// Someone tried to run a second instance, we should focus our window.
 		if (global.mainWindow) {
 			if (global.mainWindow.isMinimized()) global.mainWindow.restore();
@@ -915,10 +964,14 @@ if (!gotTheLock) {
 	});
 
 	ipcMain.on('enableOverlay', (_event, enable: boolean) => {
-		setOverlayEnabled(enable);
+		if (gamescopeOverlay) {
+			if (enable) global.overlay ??= createOverlay(true);
+			else hideOverlay();
+		} else if (!steamDeckMode) setOverlayEnabled(enable);
 	});
 
 	ipcMain.on('setAlwaysOnTop', (_event, enable: boolean) => {
+		if (steamDeckMode) return;
 		// Windows' default floating level moves the window behind the taskbar and other topmost game windows.
 		global.mainWindow?.setAlwaysOnTop(enable, process.platform === 'win32' ? 'screen-saver' : 'floating');
 	});
