@@ -15,7 +15,7 @@ const { isLiteRuntime } = await bundle('src/common/appVariant.ts');
 if (lite) assert.equal(isLiteRuntime(), true, 'Lite verification must select the Lite runtime');
 
 const { GameState } = await bundle('src/common/AmongUsState.ts');
-const { nosColorHex } = await bundle('src/common/NosSnapshot.ts');
+const { nosDisplayColor } = await bundle('src/common/NosSnapshot.ts');
 const { DEFAULT_PLAYERCOLORS } = await bundle('src/common/playerColors.ts');
 const { obsAppearance } = await bundle('src/renderer/voice/ObsSkinAssets.ts');
 const source = ts.createSourceFile(
@@ -36,7 +36,7 @@ const publishMobileAndObs = vm.runInNewContext(
 	}).outputText,
 	{
 		GameState,
-		nosColorHex,
+		nosDisplayColor,
 		DEFAULT_PLAYERCOLORS,
 		obsAppearance,
 		SettingsStore: {

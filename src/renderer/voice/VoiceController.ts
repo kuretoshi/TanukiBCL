@@ -1736,7 +1736,7 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 				gain = gain * (settings.masterVolume / 100);
 			}
 
-			this.audio.setPeerGain(peerId, gain);
+			this.audio.setPeerGain(peerId, gain, player);
 			const echoConfig = this.playerConfigs[player.playerConfigId] ?? this.playerConfigs[player.nameHash];
 			this.audio.setMegaphonePlaybackVolume(
 				peerId,

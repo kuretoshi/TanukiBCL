@@ -7,6 +7,13 @@ import { ILobbySettings, ISettings } from '../common/ISettings';
 import { pushToTalkOptions } from '../common/pushToTalkOptions';
 import { voiceEffectDefinitions } from '../common/VoiceEffectTuning';
 import { defaultVoiceServerUrl } from '../common/voiceServerUrl';
+import {
+	captionFontSizes,
+	captionOutlineCounts,
+	captionOutlineWidths,
+	defaultCaptionColor,
+	maxCaptionFontFamilyLength,
+} from '../common/ObsCaptions';
 
 export { pushToTalkOptions };
 
@@ -271,6 +278,28 @@ export const settingsStore = new Store<ISettings>({
 			type: 'boolean',
 			default: false,
 		},
+		obsCaptions: { type: 'boolean', default: false },
+		obsCaptionPeers: { type: 'boolean', default: true },
+		obsCaptionShowNames: { type: 'boolean', default: true },
+		obsCaptionPlayerColors: { type: 'boolean', default: true },
+		obsCaptionTextColor: { type: 'string', pattern: '^#[a-fA-F0-9]{6}$', default: defaultCaptionColor },
+		obsCaptionFontFamily: { type: 'string', maxLength: maxCaptionFontFamilyLength, default: '' },
+		obsCaptionFontSize: { type: 'integer', enum: captionFontSizes, default: 0 },
+		obsCaptionOutlineColor: { type: 'string', enum: ['white', 'black'], default: 'white' },
+		obsCaptionOutlineCount: { type: 'integer', enum: captionOutlineCounts, default: 1 },
+		obsCaptionOutlineColors: {
+			type: 'array',
+			items: { type: 'string', pattern: '^#[a-fA-F0-9]{6}$' },
+			maxItems: captionOutlineCounts.length,
+			default: [],
+		},
+		obsCaptionOutlineWidths: {
+			type: 'array',
+			items: { type: 'integer', enum: captionOutlineWidths },
+			maxItems: captionOutlineCounts.length,
+			default: [],
+		},
+		obsCaptionUrl: { type: 'string' },
 		echoCancellation: {
 			type: 'boolean',
 			default: true,

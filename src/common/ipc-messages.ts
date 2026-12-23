@@ -2,6 +2,8 @@ import type { ProgressInfo, UpdateInfo } from 'builder-util-runtime';
 
 // Renderer --> Main (send/on)
 export enum IpcMessages {
+	OBS_CAPTIONS_CLEAR = 'OBS_CAPTIONS_CLEAR',
+	OBS_CAPTIONS_CAPTURE_ACTIVE = 'OBS_CAPTIONS_CAPTURE_ACTIVE',
 	NOS_VOICE_ROLE_SAMPLE = 'NOS_VOICE_ROLE_SAMPLE',
 	SHOW_ERROR_DIALOG = 'SHOW_ERROR_DIALOG',
 	OPEN_AMONG_US_GAME = 'OPEN_AMONG_US_GAME',
@@ -34,6 +36,8 @@ export enum IpcOverlayMessages {
 
 // Renderer --> Main (invoke/handle)
 export enum IpcHandlerMessages {
+	OBS_CAPTIONS_STATUS = 'OBS_CAPTIONS_STATUS',
+	OBS_CAPTIONS_TRANSCRIBE = 'OBS_CAPTIONS_TRANSCRIBE',
 	START_HOOK = 'START_HOOK',
 	RESET_KEYHOOKS = 'RESET_KEYHOOKS',
 	JOIN_LOBBY = 'JOIN_LOBBY',

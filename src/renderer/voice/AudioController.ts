@@ -11,7 +11,12 @@ import { ISettings, ILobbySettings } from '../../common/ISettings';
 import { combineVoiceEffectTunings, getVoiceEffectTuning, VoiceEffectTuning } from '../../common/VoiceEffectTuning';
 import { IpcRendererMessages } from '../../common/ipc-messages';
 import { pushToTalkOptions } from '../../common/pushToTalkOptions';
-import { ipcRenderer } from '../lib/electron-bridge';
+import { ipcRenderer, platform } from '../lib/electron-bridge';
+import i18next from 'i18next';
+import { nosDisplayColor } from '../../common/NosSnapshot';
+import type { ObsCaptionSpeaker } from '../../common/ObsCaptions';
+import { gameStore } from '../state/gameStore';
+import { ObsCaptionCapture } from './obsCaptionCapture';
 import { captureMicrophone } from '../lib/captureMicrophone';
 import { TypedEmitter } from '../lib/TypedEmitter';
 import VAD, { VADOptions } from '../lib/vad';
@@ -72,6 +77,8 @@ export class AudioController extends TypedEmitter<AudioControllerEvents> {
 	private microphoneGain?: GainNode;
 	private inputSource?: MediaStreamAudioSourceNode;
 	private localMegaphoneRecording?: ReturnType<typeof createMegaphoneRecording>;
+	private captionCapture?: ObsCaptionCapture;
+	private captionPeersEnabled = false;
 	private inputDestination?: MediaStreamAudioDestinationNode;
 	private audioListener?: VadNode;
 	private remoteVoiceInput = false;
@@ -151,6 +158,8 @@ export class AudioController extends TypedEmitter<AudioControllerEvents> {
 
 		this.applyTrackEnabled();
 		this.registerHotkeys();
+		SettingsStore.onDidAnyChange(this.syncObsCaptions);
+		this.syncObsCaptions(SettingsStore.store);
 	}
 
 	async restartInput(): Promise<MediaStreamTrack | undefined> {
@@ -171,6 +180,7 @@ export class AudioController extends TypedEmitter<AudioControllerEvents> {
 		}
 
 		this.applyTrackEnabled();
+		this.syncObsCaptions(SettingsStore.store);
 		return this.stream?.getAudioTracks()[0];
 	}
 
@@ -317,6 +327,7 @@ export class AudioController extends TypedEmitter<AudioControllerEvents> {
 	}
 
 	private teardownInputChain(): void {
+		this.closeObsCaptions();
 		this.stopTanukiInput();
 		this.audioListener?.destroy();
 		this.audioListener = undefined;
@@ -350,6 +361,7 @@ export class AudioController extends TypedEmitter<AudioControllerEvents> {
 		this.started = false;
 
 		this.unregisterHotkeys();
+		SettingsStore.offDidAnyChange(this.syncObsCaptions);
 
 		for (const peerId of Array.from(this.peers.keys())) {
 			this.removePeer(peerId);
@@ -413,6 +425,77 @@ export class AudioController extends TypedEmitter<AudioControllerEvents> {
 				/* already closed */
 			});
 		}
+	}
+
+	private syncObsCaptions = (settings: ISettings): void => {
+		if (platform !== 'win32' || !settings.obsCaptions || !this.context || !this.inputSource) {
+			this.closeObsCaptions();
+			return;
+		}
+		if (!this.captionCapture) {
+			this.captionCapture = new ObsCaptionCapture(this.context);
+			this.captionCapture.attach(this.inputSource, () => {
+				const track = this.inputStream?.getAudioTracks()[0];
+				if (!track?.enabled || track.muted || track.readyState !== 'live') return;
+				const local = this.lastGameState?.players.find((player) => player.isLocal);
+				return this.captionSpeaker('local', local);
+			});
+		}
+		if (this.captionPeersEnabled && !settings.obsCaptionPeers) this.captionCapture.clear();
+		this.captionPeersEnabled = settings.obsCaptionPeers;
+		for (const [id, peer] of this.peers) this.syncPeerCaption(id, peer, settings.obsCaptionPeers);
+	};
+
+	private closeObsCaptions(): void {
+		this.captionCapture?.close();
+		this.captionCapture = undefined;
+		this.captionPeersEnabled = false;
+		for (const peer of this.peers.values()) peer.captionTap = undefined;
+	}
+
+	private syncPeerCaption(id: string, peer: PeerAudioNodes, enabled: boolean): void {
+		if (!enabled) {
+			peer.captionTap?.disconnect();
+			peer.captionTap = undefined;
+			return;
+		}
+		peer.captionTap ??= this.captionCapture?.attach(peer.gain, () => {
+			const state = this.lastGameState;
+			if (
+				!state ||
+				state.gameState === GameState.MENU ||
+				state.gameState === GameState.UNKNOWN ||
+				this.deafenedState ||
+				peer.gain.gain.value <= 0 ||
+				!peer.captionPlayer
+			)
+				return;
+			return this.captionSpeaker(`peer:${id}`, peer.captionPlayer);
+		});
+	}
+
+	private captionSpeaker(id: string, player?: Player): ObsCaptionSpeaker {
+		const state = this.lastGameState;
+		if (!player) return { id, name: i18next.t('settings.streaming.obs_captions_self') };
+		if (
+			state?.gameState !== GameState.DISCUSSION &&
+			(state?.camouflaged || state?.mixupSabotaged || (player.shiftedColor ?? -1) !== -1)
+		) {
+			return { id, name: i18next.t('settings.streaming.obs_captions_anonymous') };
+		}
+		const visibleOutfit = player.currentOutfit > 0 && player.currentOutfit <= 10;
+		const colorId = visibleOutfit && player.appearanceColorId >= 0 ? player.appearanceColorId : player.colorId;
+		const nosColor = state?.mod === 'NoS' && !visibleOutfit ? nosDisplayColor(player) : undefined;
+		return {
+			id,
+			name:
+				player.appearanceName ||
+				player.name ||
+				i18next.t(
+					id === 'local' ? 'settings.streaming.obs_captions_self' : 'settings.streaming.obs_captions_anonymous'
+				),
+			color: nosColor ?? gameStore.getSnapshot().playerColors[colorId]?.[0],
+		};
 	}
 
 	setSpeaker(deviceId: string): void {
@@ -607,6 +690,7 @@ export class AudioController extends TypedEmitter<AudioControllerEvents> {
 			source,
 		};
 		this.peers.set(peerId, peer);
+		this.syncPeerCaption(peerId, peer, SettingsStore.store.obsCaptionPeers);
 		if (hasTanukiAddon(this.lastGameState)) this.createTanukiPeer(peer);
 
 		this.emit('peerAudioReady', peerId);
@@ -621,6 +705,7 @@ export class AudioController extends TypedEmitter<AudioControllerEvents> {
 		const peer = this.peers.get(peerId);
 		if (!peer) return;
 		this.peers.delete(peerId);
+		peer.captionTap?.disconnect();
 		this.destroyTanukiPeer(peer);
 		peer.bitVoice?.disconnect();
 		if (peer.voiceEffect) disconnectProcessingEffect(peer.voiceEffect);
@@ -840,6 +925,14 @@ export class AudioController extends TypedEmitter<AudioControllerEvents> {
 		if (hasTanukiAddon(state)) this.updateTanukiState(state);
 		if (this.lastGameState !== state) {
 			const previousState = this.lastGameState;
+			if (
+				previousState &&
+				(previousState.lobbyCode !== state.lobbyCode ||
+					previousState.gameState !== state.gameState ||
+					previousState.camouflaged !== state.camouflaged ||
+					previousState.mixupSabotaged !== state.mixupSabotaged)
+			)
+				this.captionCapture?.clear();
 			this.lastGameState = state;
 			if (state.map !== MapType.AIRSHIP || state.gameState !== GameState.TASKS) this.airshipSpawnUntil = 0;
 			else if (
@@ -854,9 +947,10 @@ export class AudioController extends TypedEmitter<AudioControllerEvents> {
 		this.speechPlatforms.set(peerId, platform);
 		this.heroSpeech?.setPeerPlatform(peerId, platform);
 	}
-	setPeerGain(peerId: string, gain: number): void {
+	setPeerGain(peerId: string, gain: number, player?: Player): void {
 		const peer = this.peers.get(peerId);
 		if (!peer) return;
+		if (player) peer.captionPlayer = player;
 		const headGain = peer.rokuroVoice?.setGain(gain) ?? gain;
 		peer.gain.gain.value = headGain;
 		// Mute downstream tails as well as new speech, without changing the selected graph.
@@ -1121,7 +1215,7 @@ function rebuildEffectChain(
 	peer.peakGuard?.output.disconnect();
 	// Chain rebuilds disconnect gain, including this live audio tap.
 	if (peer.bibiriEcho) peer.gain.connect(peer.bibiriEcho.input);
-
+	peer.captionTap?.connect();
 	const chain: AudioNode[] = [peer.gain];
 	if (wantVoiceEffect && peer.voiceEffect) {
 		peer.voiceEffect.output.disconnect();

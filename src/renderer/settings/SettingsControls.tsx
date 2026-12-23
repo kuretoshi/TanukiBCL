@@ -238,7 +238,10 @@ export const SelectRow: React.FC<SelectRowProps> = function ({ value, options, o
 					color="secondary"
 					disabled={rest.disabled}
 					value={value}
-					slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+					slotProps={{
+						select: { native: true, inputProps: { 'aria-label': rest.label } },
+						inputLabel: { shrink: true },
+					}}
 					onChange={(ev) => onChange(ev.target.value)}
 					onClick={onOpen}
 				>

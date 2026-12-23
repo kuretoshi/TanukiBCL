@@ -24,6 +24,7 @@ import { ISettings } from '../common/ISettings';
 import { getVariantStoreName } from '../common/appVariant';
 import { gameReader, onGameStateChanged } from './hook';
 import { registerNosVoiceRoleBridge } from './nosVoiceRoleBridge';
+import { registerObsCaptions } from './obsCaptions';
 import { nosAddonLink } from './nosAddonLink';
 import { GenerateHat } from './avatarGenerator';
 import { getAppArgs } from './args';
@@ -775,7 +776,12 @@ if (!gotTheLock) {
 			() => ({ pid: gameReader?.pid ?? 0, state: gameReader?.amongUs ? gameReader.lastState : undefined })
 		);
 		initSettingsIpc();
+		const obsCaptions = registerObsCaptions(ipcMain, (id) => global.mainWindow?.webContents.id === id);
 		global.mainWindow = createMainWindow();
+		global.mainWindow.webContents.on('did-start-loading', obsCaptions.stop);
+		global.mainWindow.webContents.on('render-process-gone', obsCaptions.stop);
+		app.once('will-quit', obsCaptions.close);
+
 		if (steamDeckCommand) {
 			let game: ReturnType<typeof launchSteamDeckGame>;
 			try {
