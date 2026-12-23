@@ -61,3 +61,5 @@ Steam ボタンのウィンドウ切り替えからも「タヌキのベタク�
 `npm ci` の後、`npm run dist:steam-deck` で本体アーカイブ、`npm run dist:decky` でプラグインの ZIP を `dist-steam-deck/` に生成します。本体のビルドには .NET 8 SDK が必要です。
 
 公開時は `package.json`、`steam-deck/decky/package.json`、`steam-deck/release.json` のバージョンを揃えます。同じバージョンで再公開する際は `steam-deck/release.json` の改訂番号を上げます。GitHub の `steam-deck-v<バージョン>.<改訂番号>` タグで Steam Deck 向けリリースを作成し、生成された本体とプラグインの両方を添付してプレリリースとして公開します。
+
+両方の公開ファイルを確認したら、同じビルド出力がある状態で `node scripts/write-steam-deck-update.mjs` を実行します。生成された `steam-deck/update.json` を `codex/steam-deck-release` ブランチに公開すると、Decky の「アップデートを確認」に反映されます。

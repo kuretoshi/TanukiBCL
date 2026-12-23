@@ -3,13 +3,12 @@ import { ButtonItem, PanelSectionRow } from '@decky/ui';
 import { useEffect, useState } from 'react';
 
 type Version = { version: string; revision: number };
-type Asset = { url: string; sha256: string };
 type Update = {
 	app: Version | null;
 	plugin: Version;
 	appFound: boolean;
 	appRunning: boolean;
-	release: (Version & { plugin: Asset }) | null;
+	release: Version | null;
 	phase: 'idle' | 'checking' | 'downloading' | 'installing' | 'installed' | 'error';
 	progress?: number;
 	error?: string;
@@ -30,6 +29,7 @@ declare const DeckyBackend: {
 const getStatus = callable<[], Update>('get_update_status');
 const checkForUpdates = callable<[], Update>('check_for_updates');
 const updateApp = callable<[], Update>('update_app');
+const preparePlugin = callable<[], { url: string; version: string; sha256: string } | null>('prepare_plugin_update');
 
 function newer(candidate: Version, installed: Version | null) {
 	if (!installed) return true;
@@ -80,6 +80,12 @@ export default function AppUpdate({ visible }: { visible: boolean }) {
 		}
 	}
 
+	async function updatePlugin() {
+		const asset = await preparePlugin();
+		if (!asset) throw new Error('Could not prepare the plugin update');
+		await DeckyBackend.call('utilities/install_plugin', asset.url, 'タヌキのベタクル', asset.version, asset.sha256, 2);
+	}
+
 	const release = state?.release;
 	const appUpdate = !!(state && release && state.appFound && newer(release, state.app));
 	const pluginUpdate = !!(state && release && newer(release, state.plugin));
@@ -120,14 +126,9 @@ export default function AppUpdate({ visible }: { visible: boolean }) {
 					{state.appRunning && <div>Among Us とベタクルを終了すると更新できます。</div>}
 				</PanelSectionRow>
 			)}
-			{pluginUpdate && release && (
+			{pluginUpdate && (
 				<PanelSectionRow>
-					<ButtonItem layout="below" disabled={busy} onClick={() =>
-						void act(() => DeckyBackend.call(
-							'utilities/install_plugin', release.plugin.url, 'タヌキのベタクル',
-							release.version, release.plugin.sha256, 2
-						))
-					}>
+					<ButtonItem layout="below" disabled={busy} onClick={() => void act(updatePlugin)}>
 						Deckyプラグインをアップデート
 					</ButtonItem>
 				</PanelSectionRow>

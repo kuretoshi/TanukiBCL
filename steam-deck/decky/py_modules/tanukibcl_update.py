@@ -8,13 +8,14 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import ssl
 import tarfile
 from tempfile import TemporaryDirectory
 from urllib.request import Request, urlopen
 
 
 REPO = "kuretoshi/TanukiBCL"
-API = f"https://api.github.com/repos/{REPO}/releases"
+FEED = f"https://raw.githubusercontent.com/{REPO}/codex/steam-deck-release/steam-deck/update.json"
 DOWNLOAD = f"https://github.com/{REPO}/releases/download"
 TAG = re.compile(r"steam-deck-v((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2})\.([1-9]\d*)")
 RELEASE_FILE = Path("resources/steam-deck/release.json")
@@ -33,41 +34,35 @@ def release_key(release):
     return tuple(map(int, match[1].split("."))) + (int(match[2]),)
 
 
-def published_release(item):
-    tag = item.get("tag_name", "")
-    match = TAG.fullmatch(tag)
-    if not match or item.get("draft") or not item.get("published_at"):
-        return None
-    version, revision = match.groups()
-    release = {"version": version, "revision": int(revision)}
+def published_release(manifest):
+    version = manifest["version"]
+    revision = manifest["revision"]
+    release = {"version": version, "revision": revision}
+    release_key(release)
+    tag = f"steam-deck-v{version}.{revision}"
     for field, name, limit in (
         ("app", f"TanukiBCL-SteamDeck-{version}.tar.gz", 1024**3),
         ("plugin", f"TanukiBCL-Decky-{version}.zip", 32 * 1024**2),
     ):
-        url = f"{DOWNLOAD}/{tag}/{name}"
-        asset = next((a for a in item.get("assets", []) if a["name"] == name), None)
-        if not asset or asset.get("state") != "uploaded" or asset.get("browser_download_url") != url:
-            return None
-        digest = re.fullmatch(r"sha256:([0-9a-f]{64})", asset.get("digest") or "")
-        size = asset.get("size", 0)
-        if not digest or type(size) is not int or not 0 < size <= limit:
-            return None
-        release[field] = {"url": url, "sha256": digest[1], "size": size}
+        asset = manifest["assets"][field]
+        digest = asset["sha256"]
+        size = asset["size"]
+        if not re.fullmatch(r"[0-9a-f]{64}", digest) or type(size) is not int or not 0 < size <= limit:
+            raise UpdateError("配布ファイルの更新情報が正しくありません。")
+        release[field] = {"url": f"{DOWNLOAD}/{tag}/{name}", "sha256": digest, "size": size}
     return release
 
 
+def request(url, timeout):
+    # Decky embeds Python. Use SteamOS's public trust store explicitly.
+    context = ssl.create_default_context(cafile="/etc/ssl/certs/ca-certificates.crt")
+    headers = {"User-Agent": "TanukiBCL-Decky", "Cache-Control": "no-cache"}
+    return urlopen(Request(url, headers=headers), timeout=timeout, context=context)
+
+
 def latest_release():
-    page = 1
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "TanukiBCL-Decky"}
-    while True:
-        with urlopen(Request(f"{API}?per_page=100&page={page}", headers=headers), timeout=15) as response:
-            releases = [r for item in json.load(response) if (r := published_release(item))]
-            if releases:
-                return max(releases, key=release_key)
-            if 'rel="next"' not in response.headers.get("Link", ""):
-                break
-            page += 1
-    raise UpdateError("公開中の Steam Deck 版が見つかりませんでした。")
+    with request(FEED, 15) as response:
+        return published_release(json.loads(response.read(4096)))
 
 
 def install_path():
@@ -120,8 +115,7 @@ def app_running(path):
 def download(asset, path, progress):
     sha256 = hashlib.sha256()
     received = 0
-    request = Request(asset["url"], headers={"User-Agent": "TanukiBCL-Decky"})
-    with urlopen(request, timeout=30) as source, path.open("xb") as target:
+    with request(asset["url"], 30) as source, path.open("xb") as target:
         while chunk := source.read(1024 * 1024):
             received += len(chunk)
             if received > asset["size"]:
@@ -131,6 +125,17 @@ def download(asset, path, progress):
             progress(received * 100 // asset["size"])
     if received != asset["size"] or sha256.hexdigest() != asset["sha256"]:
         raise UpdateError("ダウンロードした本体の整合性を確認できませんでした。")
+
+
+def download_plugin(release):
+    runtime = Path(f"/run/user/{os.getuid()}")
+    destination = runtime / "tanukibcl-decky-update.zip"
+    asset = release["plugin"]
+    with TemporaryDirectory(prefix="tanukibcl-decky-", dir=runtime) as folder:
+        archive = Path(folder) / "decky.zip"
+        download(asset, archive, lambda _: None)
+        archive.replace(destination)
+    return {"url": destination.as_uri(), "sha256": asset["sha256"], "version": release["version"]}
 
 
 def extract(archive, dest, root):

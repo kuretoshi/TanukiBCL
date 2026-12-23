@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 from tanukibcl_update import (
-    UpdateError, app_running, install, install_path, installed_release, latest_release, release_key,
+    UpdateError, app_running, download_plugin, install, install_path, installed_release, latest_release, release_key,
 )
 
 
@@ -93,6 +93,17 @@ class Plugin:
 
         self.update_task = asyncio.create_task(apply())
         return await self.get_update_status()
+
+    async def prepare_plugin_update(self):
+        release = self.update
+        current = json.loads(Path(__file__).with_name("release.json").read_text())
+        if not release or release_key(current) >= release_key(release):
+            return None
+        try:
+            return await asyncio.to_thread(download_plugin, release)
+        except Exception:
+            logger.exception("Unable to prepare Decky plugin update")
+            return None
 
     async def speech_dictionary(self, entries=None):
         if entries is None:
