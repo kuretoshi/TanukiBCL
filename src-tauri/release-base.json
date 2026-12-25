@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "repository": "https://github.com/kuretoshi/TanukiBCL",
-  "tag": "v3.2.78",
-  "commit": "b89e532965b34721c65585bfa4b62668fd9c7c52",
-  "baseVersion": "3.2.78",
-  "betaVersion": "3.2.78-tauri-beta.1",
+  "tag": "v3.2.79",
+  "commit": "80325d9f2809a1148378ab7d2d36ae15992603fd",
+  "baseVersion": "3.2.79",
+  "betaVersion": "3.2.79-tauri-beta.1",
   "publishedAt": null,
   "files": {
     "native/voice-stone-dictionary.rs": "30e1c1b976605b07f5b5a2405e4c81326d57ddb9ba75baebab58f25ebe4bbc85",
@@ -136,11 +136,11 @@
     "src/renderer/settings/sections/VoiceStoneSpeechSettings.tsx": "20a8435921ec92175bb9c6060f91678216c29402a377e7ee8c3ff1e1a3475dbd",
     "src/renderer/views/Overlay.tsx": "5c200189f3ad01af3c7e0f13e838277f302be922a9b85785ed5c309eb0936c3d",
     "src/renderer/views/VoiceView.tsx": "80106af4fd6e648af938ab86c7105ff6355fc366d8f8894fd67e0e97747a7577",
-    "src/renderer/voice/AudioController.ts": "ea42e2efea6c1a1c02579cb1aa936e1efe8b57f147f07c1ee48e63868e47fc4f",
+    "src/renderer/voice/AudioController.ts": "326b8c4c16bb3b02db9e1da061e83964a2f53deb1cf741726300275d75094e67",
     "src/renderer/voice/berserkerEffect.ts": "941668e03ed2b5bf6afa2245e1603c253b77f6854dc5264c0b1b3f27c5083801",
     "src/renderer/voice/bibiriEcho.ts": "6954d17d95664ac6ab8ad8619843f6fc73dbfae46a197c47da501cd3aed63f49",
     "src/renderer/voice/bitVoiceEffect.ts": "ba3cebddf9c5951b514f8ec245df699152e85db90f84df4818aa89628194278c",
-    "src/renderer/voice/ConnectionController.ts": "64b2292c87708f8625126edd543fc45c943b2a2b4234d199bb3a11fa97e6d1fa",
+    "src/renderer/voice/ConnectionController.ts": "4a6d4baee88d126f7b450d064a0faccb72d560f28e5e42692a1519403b6db654",
     "src/renderer/voice/connectionQuality.ts": "a45556b44a4c23ef267d2e0ef1ba61a6a725cebb5e2b5cd9154c1e8a15b18c68",
     "src/renderer/voice/dyingVoiceRecording.ts": "56ac53e6d5ed97e213f3c6eae1d2dddf0d3fc1a771ad244de83fd0db1b489088",
     "src/renderer/voice/effectGain.ts": "efdf549f95cefbd43ad1cb7f1501c1f13d345e233ed1bf3712780a7200475f96",
@@ -161,7 +161,7 @@
     "src/renderer/voice/tunedVoiceEffect.ts": "f879b68c025dc713deecf08978f5ce73e911e1d2daffb9166de27eed6aaa3542",
     "src/renderer/voice/types.ts": "1579ea91db90b5cb282ae62ebea7f945c917eb6a2c9a891ef6a47ac3e13e983c",
     "src/renderer/voice/useVoiceController.ts": "fe6aa5b184933c2ff00eab75308aa347ca7e1181b0c215e3ffe539046bfcb5d1",
-    "src/renderer/voice/VoiceController.ts": "9bdacbe182a03ee510433cffa141811e596ebb912151cfcdbf7c5db3df03aa7a",
+    "src/renderer/voice/VoiceController.ts": "9616f55f77fb5f4b821018e05fbbdf0cb347bb6f74b5fa5dfc569bd72b2b8d96",
     "src/renderer/voice/voiceEffectRules.ts": "e951342d1c1a29f70501bcb8fdde79bd3630e99cc180dd630253f9b30a7bc4d3",
     "src/renderer/voice/voicePeakGuard.ts": "5a226d64626b7b1b0d231d8a1e0240eecc0d9cc16a07645cfd5507e1263013c3",
     "src/renderer/voice/voiceStoneRecognition.ts": "4e9b65d64c57bfbed5e477249ff096a7a6bf8e27fb8adb5b1799032b7d1690da",
@@ -180,5 +180,5 @@
     "tools/TbclSnapshotReader/TbclSnapshotReader.csproj": "f14a8073bde09f88d812ba322ae45cb9f1327a6b4c783d9c28c3c4dd510b840c",
     "tools/TbclSnapshotReader/UPSTREAM.md": "1adaf8e889280c99aef32055d3b06e3d7ed1746f46d6177903315f477d962e86"
   },
-  "preparedAt": "2026-12-23T15:49:11.382Z"
+  "preparedAt": "2026-12-25T23:45:40.570Z"
 }

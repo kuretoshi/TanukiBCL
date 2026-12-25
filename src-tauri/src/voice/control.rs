@@ -369,6 +369,12 @@ impl Book {
                         selected = kinds.iter().next().copied();
                     }
                 }
+                p["nativeNosImpostorChannel"] = json!(
+                    selected == Some(0)
+                        && report
+                            .and_then(|r| r.radios.as_array())
+                            .is_some_and(|rows| rows.iter().any(|r| r["kind"].as_i64() == Some(0)))
+                );
                 for kind in [0, 1] {
                     let reach = selected == Some(kind)
                         && local_id.is_some_and(|id| {
@@ -559,7 +565,10 @@ mod tests {
     fn outgoing_version_matches_release_compatibility() {
         let mut book = Book::default();
         let outputs = book.outgoing(&state("NONE"), 1, &json!({}));
-        let version = outputs.iter().find(|o| o.value["type"] == "app-version").expect("version announcement");
+        let version = outputs
+            .iter()
+            .find(|o| o.value["type"] == "app-version")
+            .expect("version announcement");
         let base: Value = serde_json::from_str(include_str!("../../release-base.json")).unwrap();
         assert_eq!(version.value["version"], base["baseVersion"]);
     }

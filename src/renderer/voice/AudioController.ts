@@ -45,6 +45,7 @@ interface VadNode {
 interface AudioControllerEvents extends Record<string, unknown[]> {
 	voiceRoleSample: [rms: number, active: boolean];
 	talking: [boolean];
+	outboundAudioEnabled: [boolean];
 	muteStateChanged: [muted: boolean, deafened: boolean];
 	peerAudioReady: [peerId: string];
 	error: [string];
@@ -101,6 +102,10 @@ export class AudioController extends TypedEmitter<AudioControllerEvents> {
 
 	get outboundStream(): MediaStream | undefined {
 		return this.stream;
+	}
+
+	get outboundAudioEnabled(): boolean {
+		return this.stream?.getAudioTracks()[0]?.enabled ?? false;
 	}
 
 	get muted(): boolean {
@@ -327,6 +332,7 @@ export class AudioController extends TypedEmitter<AudioControllerEvents> {
 	}
 
 	private teardownInputChain(): void {
+		this.emit('outboundAudioEnabled', false);
 		this.closeObsCaptions();
 		this.stopTanukiInput();
 		this.audioListener?.destroy();
@@ -582,6 +588,7 @@ export class AudioController extends TypedEmitter<AudioControllerEvents> {
 		if (outboundTrack && outboundTrack !== track)
 			outboundTrack.enabled =
 				!this.remoteVoiceInput && !this.jammedState && !this.radioPending && !this.localRadioPending;
+		this.emit('outboundAudioEnabled', this.outboundAudioEnabled);
 	}
 
 	setJammed(jammed: boolean): void {

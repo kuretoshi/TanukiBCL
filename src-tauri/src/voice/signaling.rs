@@ -10,7 +10,7 @@ use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -50,7 +50,7 @@ impl Engine {
                 break;
             }
             let prefs = self.prefs.borrow_and_update().clone();
-            self.controls.microphone_rms.store(0,Ordering::Relaxed);
+            self.controls.microphone_rms.store(0, Ordering::Relaxed);
             let mixer = Arc::new(Mutex::new(Mixer::default()));
             let (audio_tx, mut audio_rx) = mpsc::channel::<Frame>(8);
             let (error_tx, mut error_rx) = mpsc::channel::<String>(4);
@@ -110,7 +110,10 @@ impl Engine {
         error_rx: &mut mpsc::Receiver<String>,
     ) -> Result<(), String> {
         let mut prefs = prefs.clone();
-        let captions = self.app.as_ref().and_then(|app| app.state::<Arc<crate::Backend>>().inner().captions());
+        let captions = self
+            .app
+            .as_ref()
+            .and_then(|app| app.state::<Arc<crate::Backend>>().inner().captions());
         mixer.lock().unwrap().captions = captions.clone();
         let mut url = tauri::Url::parse(&prefs.server_url).map_err(|e| e.to_string())?;
         url.set_scheme(if url.scheme() == "https" { "wss" } else { "ws" })
@@ -269,10 +272,14 @@ impl Engine {
                         Event::Error(_,_,error)=>{self.status.lock().unwrap().error=format!("音声受信: {error}");}
                     }
                 },
-                Some(frame)=audio_rx.recv(),if !self.synthetic=>{self.encode(&mut encoder,frame,&prefs,&mut peers,&mut vad,&mut gate,&mixer).await?;},
+                Some(frame)=audio_rx.recv(),if !self.synthetic=>{
+                    let recipients=self.radio_destinations(&rules,&clients);
+                    self.encode(&mut encoder,frame,&prefs,&mut peers,&mut vad,&mut gate,&mixer,recipients.as_ref()).await?;
+                },
                 _=synthetic_tick.tick(),if self.synthetic=>{
                     let frame=std::array::from_fn(|i|{(std::f32::consts::TAU*self.frequency*(tone_time+i as u64) as f32/RATE as f32).sin()*0.05});tone_time+=FRAME as u64;
-                    self.metrics.captured.fetch_add(FRAME as u64,Ordering::Relaxed);self.encode(&mut encoder,frame,&prefs,&mut peers,&mut vad,&mut gate,&mixer).await?;audio::drain_test_sink(&mixer,&self.controls,&self.metrics);
+                    let recipients=self.radio_destinations(&rules,&clients);
+                    self.metrics.captured.fetch_add(FRAME as u64,Ordering::Relaxed);self.encode(&mut encoder,frame,&prefs,&mut peers,&mut vad,&mut gate,&mixer,recipients.as_ref()).await?;audio::drain_test_sink(&mixer,&self.controls,&self.metrics);
                 },
                 _=tick.tick()=>{
                     if overflow.swap(false,Ordering::Relaxed){return Err("音声イベントが上限を超えたため再接続します".into());}
@@ -424,6 +431,44 @@ impl Engine {
         let _ = tokio::time::timeout(Duration::from_millis(500), socket.close(None)).await;
         result
     }
+    fn radio_destinations(
+        &self,
+        rules: &Value,
+        clients: &serde_json::Map<String, Value>,
+    ) -> Option<HashSet<String>> {
+        let state = self.game.borrow();
+        let nos = state["mod"] == "NoS";
+        let held = self.controls.radio.load(Ordering::Relaxed)
+            || (nos && self.controls.jackal_radio.load(Ordering::Relaxed));
+        if !held {
+            return None;
+        }
+        let Some(sender) =
+            local(&state).filter(|p| super::routing::can_use_radio(&state, p, rules))
+        else {
+            return Some(HashSet::new());
+        };
+        let kind = self.controls.radio_kind.load(Ordering::Relaxed) as i64;
+        let client_ids: HashSet<_> = state["players"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| super::routing::radio_recipient(&state, sender, p, rules, kind))
+            .filter_map(|p| p["clientId"].as_i64())
+            .collect();
+        Some(
+            clients
+                .iter()
+                .filter(|(_, p)| {
+                    p["clientId"]
+                        .as_i64()
+                        .is_some_and(|id| client_ids.contains(&id))
+                })
+                .map(|(id, _)| id.clone())
+                .collect(),
+        )
+    }
+
     async fn encode(
         &self,
         encoder: &mut opus::Encoder,
@@ -433,6 +478,7 @@ impl Engine {
         vad: &mut Vad,
         gate: &mut Gate,
         mixer: &SharedMixer,
+        radio_destinations: Option<&HashSet<String>>,
     ) -> Result<(), String> {
         let enabled = self.controls.transmitting(prefs.push_to_talk_mode);
         let sensitivity = if prefs.mic_sensitivity_enabled && !prefs.auto_gain_control {
@@ -470,7 +516,9 @@ impl Engine {
                 enabled && !self.controls.deafened.load(Ordering::Relaxed),
             );
             if enabled {
-                if let (Some(captions), Some(speaker)) = (&mix.captions, mix.caption_speakers.get("local")) {
+                if let (Some(captions), Some(speaker)) =
+                    (&mix.captions, mix.caption_speakers.get("local"))
+                {
                     captions.push("local", speaker, frame.iter().copied());
                 }
                 if let Some(speech) = &mix.speech {
@@ -486,7 +534,10 @@ impl Engine {
             .encode_float(&frame, &mut buffer)
             .map_err(|e| e.to_string())?;
         let bytes = Bytes::copy_from_slice(&buffer[..n]);
-        for peer in peers.values_mut().filter(|p| p.connected) {
+        for (_, peer) in peers.iter_mut().filter(|(id, peer)| {
+            peer.connected
+                && radio_destinations.is_none_or(|destinations| destinations.contains(*id))
+        }) {
             if tokio::time::timeout(Duration::from_millis(40), peer.send(bytes.clone()))
                 .await
                 .is_ok_and(|r| r.is_ok())

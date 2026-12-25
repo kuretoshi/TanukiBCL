@@ -183,6 +183,78 @@ pub fn radio_enabled(kind: i64, rules: &Value) -> bool {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn impostor_radio_destinations_follow_live_and_dead_players_in_every_phase() {
+    let rules = serde_json::json!({"impostorRadioOnlyMode":true});
+    for game in ["NONE", "SUPER_NEW_ROLES", "NoS"] {
+        for size in 4..=15 {
+            for phase in [1, 2, 1] {
+                let state = serde_json::json!({
+                    "mod":game, "gameState":phase,
+                    "nosRadios":[{"kind":0, "hearableMask":2}]
+                });
+                let sender = serde_json::json!({"id":0,"isLocal":true,"isImpostor":true});
+                assert!(can_use_radio(&state, &sender, &rules));
+                for id in 1..size {
+                    let same_faction = id == 1;
+                    let ghost = id == 2;
+                    let recipient = serde_json::json!({
+                        "id":id, "isImpostor":same_faction, "isDead":ghost
+                    });
+                    assert_eq!(
+                        radio_recipient(&state, &sender, &recipient, &rules, 0),
+                        same_faction || ghost
+                    );
+                }
+            }
+        }
+    }
+}
+
+pub fn radio_recipient(
+    state: &Value,
+    sender: &Value,
+    listener: &Value,
+    rules: &Value,
+    kind: i64,
+) -> bool {
+    if flag(listener, "isLocal")
+        || flag(listener, "isDummy")
+        || flag(listener, "disconnected")
+        || flag(listener, "bugged")
+    {
+        return false;
+    }
+    if state["mod"] == "NoS" {
+        let Some(id) = listener["id"].as_u64().filter(|id| *id < 32) else {
+            return false;
+        };
+        return radio_enabled(kind, rules)
+            && state["nosRadios"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|radio| {
+                    radio["kind"].as_i64() == Some(kind)
+                        && ((kind == 0
+                            && flag(rules, "impostorRadioOnlyMode")
+                            && flag(listener, "isDead"))
+                            || radio["hearableMask"]
+                                .as_i64()
+                                .is_some_and(|mask| (mask as u32 >> id) & 1 != 0))
+                });
+    }
+    let jackal = state["mod"] == "SUPER_NEW_ROLES" && roles::jackal_team(sender);
+    flag(listener, "isDead")
+        || if jackal {
+            roles::jackal_team(listener)
+        } else {
+            roles::impostor(state, listener)
+                && !(state["mod"] == "SUPER_NEW_ROLES" && roles::jackal_team(listener))
+        }
+}
+
 fn camera_position(map: i64, camera: i64) -> Option<[f64; 2]> {
     let positions: &[[f64; 2]] = match map {
         0 => &[
@@ -400,7 +472,13 @@ pub(super) fn route_at(
                 })
             || (!dead && me_team && other_team && jackal_enabled)
             || (nos && jackal_enabled && flag(other, "nativeNosRadioHearable1"))
-            || (nos && radio_enabled && flag(other, "nativeNosRadioHearable0")));
+            || (nos
+                && radio_enabled
+                && (flag(other, "nativeNosRadioHearable0")
+                    || (flag(rules, "impostorRadioOnlyMode")
+                        && dead
+                        && !other_dead
+                        && flag(other, "nativeNosImpostorChannel")))));
     let haunting = roles::ghosts(state, me, rules);
     let debug = &state["debug"];
     let meeting_fallback = state["map"] == 4
