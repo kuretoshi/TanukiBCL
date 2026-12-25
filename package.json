@@ -1,6 +1,6 @@
 {
 	"name": "bettercrewlinkkai",
-	"version": "3.2.78",
+	"version": "3.2.79",
 	"license": "GPL-3.0-or-later",
 	"description": "Free, open, Among Us Proximity Voice Chat",
 	"main": "out/main/index.js",
@@ -49,6 +49,7 @@
 		"test:game-reader-map": "node scripts/test-game-reader-map.mjs",
 		"check:nesting": "node scripts/check-nesting.mjs",
 		"test:nos-radio-mask": "node scripts/test-nos-radio-mask.mjs",
+		"test:impostor-radio": "node scripts/test-impostor-radio.cjs",
 		"test:nos-gluttony-voice": "node scripts/test-nos-gluttony-voice.mjs",
 		"test:nos-always-positions": "node scripts/test-nos-always-positions.mjs",
 		"test:nos-roles": "node scripts/test-nos-roles.mjs",

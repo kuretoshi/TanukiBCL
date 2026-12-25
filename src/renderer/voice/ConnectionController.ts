@@ -60,6 +60,8 @@ interface ConnectionControllerEvents extends Record<string, unknown[]> {
 export class ConnectionController extends TypedEmitter<ConnectionControllerEvents> {
 	private socket?: Socket;
 	private stream?: MediaStream;
+	private outboundAudioEnabled = false;
+	private radioRecipients: ReadonlySet<number> | null = null;
 	private started = false;
 	private currentLobby = '';
 	private iceConfig: RTCConfiguration = DEFAULT_ICE_CONFIG;
@@ -309,6 +311,7 @@ export class ConnectionController extends TypedEmitter<ConnectionControllerEvent
 		this.socket?.close();
 		this.socket = undefined;
 		this.stream = undefined;
+		this.radioRecipients = null;
 		this.clients = {};
 		this.currentLobby = '';
 		this.removeAllListeners();
@@ -400,11 +403,35 @@ export class ConnectionController extends TypedEmitter<ConnectionControllerEvent
 		this.socket?.emit('signal', { to: target, data });
 	}
 
-	replaceOutboundTrack(track: MediaStreamTrack): void {
+	replaceOutboundTrack(track: MediaStreamTrack, enabled: boolean): void {
 		this.stream = new MediaStream([track]);
-		for (const peer of this.peers.values()) {
-			peer.replaceAudioTrack(track);
+		this.outboundAudioEnabled = enabled;
+		for (const [peerId, peer] of this.peers) {
+			peer.replaceAudioTrack(track, this.canSendAudio(peerId));
 		}
+	}
+
+	setOutboundAudioEnabled(enabled: boolean): void {
+		if (this.outboundAudioEnabled === enabled) return;
+		this.outboundAudioEnabled = enabled;
+		this.updateOutboundAudio();
+	}
+
+	setRadioRecipients(recipients: ReadonlySet<number> | null): void {
+		if (this.radioRecipients === recipients) return;
+		this.radioRecipients = recipients;
+		this.updateOutboundAudio();
+	}
+
+	private canSendAudio(peerId: string): boolean {
+		if (!this.outboundAudioEnabled) return false;
+		if (!this.radioRecipients) return true;
+		const client = this.clients[peerId];
+		return !!client && this.radioRecipients.has(client.clientId);
+	}
+
+	private updateOutboundAudio(): void {
+		for (const [peerId, peer] of this.peers) peer.setOutboundAudioEnabled(this.canSendAudio(peerId));
 	}
 
 	broadcast(payload: string): void {
@@ -484,6 +511,7 @@ export class ConnectionController extends TypedEmitter<ConnectionControllerEvent
 
 	private setClients(clients: SocketClientMap): void {
 		this.clients = clients;
+		this.updateOutboundAudio();
 		for (const peerId of new Set([...this.peers.keys(), ...this.peerRetryTimers.keys()])) {
 			if (!clients[peerId]) this.disconnectPeer(peerId);
 		}
@@ -544,6 +572,7 @@ export class ConnectionController extends TypedEmitter<ConnectionControllerEvent
 			stream: this.stream as MediaStream,
 			initiator,
 			config,
+			outboundAudioEnabled: this.canSendAudio(peer),
 		});
 		this.peers.set(peer, connection);
 		const sampler = new ConnectionQualitySampler();

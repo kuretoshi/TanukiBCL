@@ -21,7 +21,7 @@ import {
 	canUseNosRadio,
 	canReceiveNosRadio,
 } from '../../common/NosSnapshot';
-import { HeldNosRadio, resolveNosRadioKind, isNosRadioEnabled } from '../../common/nosRadio';
+import { HeldNosRadio, NOS_IMPOSTOR_RADIO_KIND, resolveNosRadioKind, isNosRadioEnabled } from '../../common/nosRadio';
 import { VoiceState } from '../../common/AmongUsState';
 import { isTohRole, isTohRoleCatalog, TohRole } from '../../common/TohRole';
 import {
@@ -185,6 +185,7 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 	private localTalking = false;
 	private playerConfigs: playerConfigMap = {};
 	private impostorRadioPressed = false;
+	private radioLobbyCode = '';
 	private readonly heldNosRadio = new HeldNosRadio();
 	private activeNosRadioKind?: number;
 	private nosRadioKinds: Record<number, number | undefined> = {};
@@ -300,6 +301,7 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 			return;
 		}
 
+		this.connection.setOutboundAudioEnabled(this.audio.outboundAudioEnabled);
 		this.connection.start(settings.serverURL, stream);
 
 		this.unsubscribers.push(gameStore.subscribe(() => this.onGameStore()));
@@ -347,6 +349,7 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 		this.tohRoleReceivedAt = 0;
 		this.tohLobbyNames = {};
 		this.impostorRadioPressed = false;
+		this.radioLobbyCode = '';
 		this.heldNosRadio.clear();
 		this.activeNosRadioKind = undefined;
 		this.audio.setLocalRadioPending(false);
@@ -481,10 +484,10 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 	private stopAllRadio(): void {
 		this.heldNosRadio.clear();
 		this.activeNosRadioKind = undefined;
-		this.audio.setLocalRadioPending(false);
 		this.impostorRadioPressed = false;
 		this.radioStatusVersion = Math.max(Date.now(), this.radioStatusVersion + 1);
 		this.applyImpostorRadio();
+		this.audio.setLocalRadioPending(false);
 	}
 
 	private patch(partial: Partial<VoiceSnapshot>): void {
@@ -545,6 +548,7 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 			})
 		);
 		add(this.audio.on('error', (error) => this.patch({ error })));
+		add(this.audio.on('outboundAudioEnabled', (enabled) => this.connection.setOutboundAudioEnabled(enabled)));
 	}
 
 	private wireConnection(): void {
@@ -655,16 +659,25 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 				this.prev.tohLobbySentSignature = '';
 				this.prev.tohRoleSentSignatures = {};
 				this.otherVAD = {};
-				this.heldNosRadio.clear();
-				this.impostorRadioPressed = false;
-				this.activeNosRadioKind = undefined;
-				this.audio.setLocalRadioPending(false);
+				const { gameState } = gameStore.getSnapshot();
+				const keepRadio =
+					this.impostorRadioPressed &&
+					gameState.lobbyCode === this.radioLobbyCode &&
+					(gameState.gameState === GameState.TASKS || gameState.gameState === GameState.DISCUSSION);
+				if (!keepRadio) {
+					this.heldNosRadio.clear();
+					this.impostorRadioPressed = false;
+					this.activeNosRadioKind = undefined;
+					this.radioLobbyCode = '';
+				}
+				this.updateRadioRecipients(gameState);
+				if (!keepRadio) this.audio.setLocalRadioPending(false);
 				this.nosRadioKinds = {};
 				this.patch({
 					otherTalking: {},
 					cloneTalking: {},
-					impostorRadioClientId: -1,
-					impostorRadioClientIds: [],
+					impostorRadioClientId: keepRadio ? gameState.clientId : -1,
+					impostorRadioClientIds: keepRadio ? [gameState.clientId] : [],
 					nosRadiosByPlayer: {},
 				});
 				this.prev.nosRadioSession = '';
@@ -917,13 +930,15 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 		if (!stream) return;
 		this.connection.stop();
 		this.wireConnection();
+		this.connection.setOutboundAudioEnabled(this.audio.outboundAudioEnabled);
+		this.updateRadioRecipients(gameStore.getSnapshot().gameState);
 		this.connection.start(serverURL, stream);
 	}
 
 	private async rebuildAudioInput(): Promise<void> {
 		const track = await this.audio.restartInput();
 		if (!track || !this.started) return;
-		this.connection.replaceOutboundTrack(track);
+		this.connection.replaceOutboundTrack(track, this.audio.outboundAudioEnabled);
 	}
 
 	private onSettings(settings: ISettings): void {
@@ -1488,13 +1503,15 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 	private applyImpostorRadio(): void {
 		const { gameState: state } = gameStore.getSnapshot();
 		const myPlayer = state?.players?.find((player) => player.isLocal);
-		if (!myPlayer) return;
-		if (this.impostorRadioPressed && (myPlayer.isDead || !this.canUseRadio(state, myPlayer))) {
+		if (this.impostorRadioPressed && (!myPlayer || myPlayer.isDead || !this.canUseRadio(state, myPlayer))) {
 			this.heldNosRadio.clear();
 			this.activeNosRadioKind = undefined;
 			this.impostorRadioPressed = false;
 			this.radioStatusVersion = Math.max(Date.now(), this.radioStatusVersion + 1);
 		}
+		this.radioLobbyCode = this.impostorRadioPressed ? state.lobbyCode : '';
+		this.updateRadioRecipients(state);
+		if (!myPlayer) return;
 
 		void radioOnAudio.play().catch(() => {
 			/* autoplay blocked */
@@ -1503,6 +1520,28 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 		this.setRadioClientActive(myPlayer.clientId, this.impostorRadioPressed);
 
 		this.sendRadioStatus(state);
+	}
+
+	private updateRadioRecipients(state: AmongUsState): void {
+		if (!this.impostorRadioPressed) {
+			this.connection.setRadioRecipients(null);
+			return;
+		}
+		const effectiveState = this.getEffectiveGameState(state);
+		const sender = effectiveState.players?.find((player) => player.isLocal);
+		const recipients = new Set<number>();
+		if (sender) {
+			for (const listener of effectiveState.players) {
+				if (listener.isLocal || listener.isDummy || listener.disconnected || listener.bugged) continue;
+				const canHear =
+					effectiveState.mod === 'NoS'
+						? this.canNosImpostorRadioReach(effectiveState, sender, listener) ||
+							this.canNosJackalRadioReach(effectiveState, sender, listener)
+						: listener.isDead || this.areRadioPartners(effectiveState, sender, listener);
+				if (canHear) recipients.add(listener.clientId);
+			}
+		}
+		this.connection.setRadioRecipients(recipients);
 	}
 
 	private sendRadioStatus(state: AmongUsState): void {
@@ -1533,18 +1572,25 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 	}
 
 	private cleanupImpostorRadio(state: AmongUsState, myPlayer: Player | undefined): void {
-		if (!state.players || !myPlayer) return;
+		if (!state.players || !myPlayer) {
+			if (this.impostorRadioPressed) this.connection.setRadioRecipients(new Set());
+			return;
+		}
 		if (state.mod === 'NoS') this.refreshNosRadio(state, myPlayer);
 		else if (this.heldNosRadio.kind !== undefined) this.stopAllRadio();
 		if (
 			this.impostorRadioPressed &&
 			(myPlayer.isDead ||
+				state.lobbyCode !== this.radioLobbyCode ||
 				(state.mod !== 'NoS' && this.heldNosRadio.kind !== undefined) ||
 				(state.gameState !== GameState.TASKS && state.gameState !== GameState.DISCUSSION) ||
 				!this.canUseRadio(state, myPlayer))
 		)
 			this.stopAllRadio();
-		else if (this.impostorRadioPressed && Date.now() - this.lastRadioStatusSentAt >= 1000) this.sendRadioStatus(state);
+		else if (this.impostorRadioPressed) {
+			this.updateRadioRecipients(state);
+			if (Date.now() - this.lastRadioStatusSentAt >= 1000) this.sendRadioStatus(state);
+		}
 		const valid = this.snapshot.impostorRadioClientIds.filter((clientId) => {
 			if (clientId === myPlayer.clientId) return this.impostorRadioPressed && this.canUseRadio(state, myPlayer);
 			const player = state.players?.find((candidate) => candidate.clientId === clientId);
@@ -1577,12 +1623,15 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 			radios?.some((radio) => radio.kind === this.heldNosRadio.kind)
 				? this.heldNosRadio.kind
 				: undefined;
-		this.audio.setLocalRadioPending(this.heldNosRadio.kind !== undefined && activeKind === undefined);
-		if (this.impostorRadioPressed === (activeKind !== undefined) && this.activeNosRadioKind === activeKind) return;
-		this.activeNosRadioKind = activeKind;
-		this.impostorRadioPressed = activeKind !== undefined;
-		this.radioStatusVersion = Math.max(Date.now(), this.radioStatusVersion + 1);
-		this.applyImpostorRadio();
+		const pending = this.heldNosRadio.kind !== undefined && activeKind === undefined;
+		if (pending) this.audio.setLocalRadioPending(true);
+		if (this.impostorRadioPressed !== (activeKind !== undefined) || this.activeNosRadioKind !== activeKind) {
+			this.activeNosRadioKind = activeKind;
+			this.impostorRadioPressed = activeKind !== undefined;
+			this.radioStatusVersion = Math.max(Date.now(), this.radioStatusVersion + 1);
+			this.applyImpostorRadio();
+		}
+		if (!pending) this.audio.setLocalRadioPending(false);
 	}
 
 	private isJackalRadioPlayer(state: AmongUsState, player: Player): boolean {
@@ -1609,9 +1658,14 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 	}
 
 	private canNosImpostorRadioReach(state: AmongUsState, sender: Player, listener: Player): boolean {
+		if (this.senderNosRadioKind(state, sender) !== NOS_IMPOSTOR_RADIO_KIND) return false;
+		const radios = this.getNosRadios(state, sender);
 		return (
-			this.senderNosRadioKind(state, sender) === 0 &&
-			canHearNosImpostorRadio(this.getNosRadios(state, sender), listener.id)
+			canHearNosImpostorRadio(radios, listener.id) ||
+			(this.activeLobbySettings.impostorRadioOnlyMode === true &&
+				listener.isDead &&
+				!sender.isDead &&
+				radios?.some((radio) => radio.kind === NOS_IMPOSTOR_RADIO_KIND) === true)
 		);
 	}
 
