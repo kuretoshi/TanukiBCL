@@ -100,22 +100,28 @@ export class ObsCaptionSource {
 		response.setHeader('X-Content-Type-Options', 'nosniff');
 		if (request.method !== 'GET' || request.headers.host !== `${host}:${this.port}`) {
 			response.writeHead(404).end();
-		} else if (request.url === this.path) {
+			return;
+		}
+		if (request.url === this.path) {
 			response.setHeader(
 				'Content-Security-Policy',
 				"default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
 			);
 			response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(page);
-		} else if (request.url === `${this.path}/events`) {
+			return;
+		}
+		if (request.url === `${this.path}/events`) {
 			response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
 			this.clients.add(response);
 			response.once('close', () => this.clients.delete(response));
 			response.write(`retry: 500\ndata: ${this.state()}\n\n`);
-		} else if (request.url === `${this.path}/captions`) {
-			response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(this.state());
-		} else {
-			response.writeHead(404).end();
+			return;
 		}
+		if (request.url === `${this.path}/captions`) {
+			response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(this.state());
+			return;
+		}
+		response.writeHead(404).end();
 	});
 
 	private state(): string {

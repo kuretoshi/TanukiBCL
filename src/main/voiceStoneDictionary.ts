@@ -8,6 +8,23 @@ import {
 } from '../common/VoiceStoneDictionary';
 import { amongUsProtonLocalAppData } from './linuxGame';
 
+async function readDictionaryBytes(path: string): Promise<Buffer> {
+	const file = await open(path, 'r');
+	try {
+		const buffer = Buffer.alloc(maximumDictionaryBytes + 1);
+		let length = 0;
+		while (length < buffer.length) {
+			const read = await file.read(buffer, length, buffer.length - length);
+			if (!read.bytesRead) break;
+			length += read.bytesRead;
+		}
+		if (length > maximumDictionaryBytes) throw new Error('登録辞書の容量を超えています。');
+		return buffer.subarray(0, length);
+	} finally {
+		await file.close();
+	}
+}
+
 export class VoiceStoneDictionaryStore {
 	constructor(private directory: string) {}
 	private get path() {
@@ -16,20 +33,7 @@ export class VoiceStoneDictionaryStore {
 	}
 	async load(): Promise<VoiceStoneDictionary> {
 		try {
-			const file = await open(this.path, 'r');
-			const buffer = Buffer.alloc(maximumDictionaryBytes + 1);
-			let length = 0;
-			try {
-				while (length < buffer.length) {
-					const read = await file.read(buffer, length, buffer.length - length);
-					if (!read.bytesRead) break;
-					length += read.bytesRead;
-				}
-			} finally {
-				await file.close();
-			}
-			if (length > maximumDictionaryBytes) throw new Error('登録辞書の容量を超えています。');
-			const bytes = buffer.subarray(0, length);
+			const bytes = await readDictionaryBytes(this.path);
 			return parseVoiceStoneDictionary(JSON.parse(bytes.toString('utf8')));
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { schema: 1, entries: [] };
