@@ -207,13 +207,14 @@ export class HeroSpeech {
 			this.localStoneVisible &&
 			this.inputs.get('local')?.allowed() &&
 			selected.find((p) => p.playerId === this.local && p.kind === 'stone');
-		if (!localStone) voiceStoneRecognition.clear();
-		else if (localStone.request > 0 && localStone.expires > Date.now()) {
-			if (recordedJobs.includes(localStone))
-				voiceStoneRecognition.begin(state.session, this.local, localStone.request, 'sensevoice');
-			else if (jobs.includes(localStone))
-				voiceStoneRecognition.begin(state.session, this.local, localStone.request, 'vosk');
-		} else voiceStoneRecognition.endListening();
+		if (!localStone) {
+			voiceStoneRecognition.clear();
+		} else if (!(localStone.request > 0 && localStone.expires > Date.now())) {
+			voiceStoneRecognition.endListening();
+		} else {
+			const recognizer = recordedJobs.includes(localStone) ? 'sensevoice' : jobs.includes(localStone) ? 'vosk' : null;
+			if (recognizer) voiceStoneRecognition.begin(state.session, this.local, localStone.request, recognizer);
+		}
 		this.reconcileRecording(recordedJobs, state.session);
 		this.reconcileLive(
 			neural.filter((p) => p.kind !== 'stone'),

@@ -1,0 +1,296 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { once } from 'node:events';
+import { build } from 'esbuild';
+
+const root = resolve(import.meta.dirname, '..');
+const children = [];
+const handlers = new Map();
+const listeners = new Map();
+const changes = new Set();
+const settings = {
+	obsCaptions: false,
+	obsCaptionPeers: true,
+	obsCaptionShowNames: true,
+	obsCaptionPlayerColors: true,
+	obsCaptionTextColor: '#ffffff',
+	obsCaptionFontFamily: '',
+	obsCaptionFontSize: 0,
+	obsCaptionOutlineColor: 'white',
+	obsCaptionOutlineCount: 1,
+	obsCaptionOutlineColors: [],
+	obsCaptionOutlineWidths: [],
+};
+const event = { sender: { id: 1 } };
+globalThis.captionTest = {
+	track(child) {
+		children.push(child);
+	},
+	store: {
+		store: settings,
+		get: (key) => settings[key],
+		set(key, value) {
+			settings[key] = value;
+			for (const change of changes) change(settings);
+		},
+		onDidAnyChange(callback) {
+			changes.add(callback);
+			return () => changes.delete(callback);
+		},
+	},
+	ipcRenderer: {
+		invoke: (name, ...args) => handlers.get(name)(event, ...args),
+		send: (name, ...args) => listeners.get(name)(event, ...args),
+	},
+};
+
+const source = await build({
+	absWorkingDir: root,
+	stdin: {
+		resolveDir: root,
+		contents: `export { registerObsCaptions } from './src/main/obsCaptions';
+			export { ObsCaptionSource } from './src/main/obsCaptionSource';
+			export { sharedSpeechRoot, sharedSpeechState } from './src/main/sharedSpeech';
+			export { ObsCaptionCapture } from './src/renderer/voice/obsCaptionCapture';`,
+	},
+	bundle: true,
+	write: false,
+	format: 'esm',
+	platform: 'node',
+	plugins: [
+		{
+			name: 'caption-test',
+			setup(plugin) {
+				plugin.onResolve({ filter: /settingsStore$|electron-bridge$|^node:child_process$/ }, ({ path }) => ({
+					path,
+					namespace: 'test',
+				}));
+				plugin.onLoad({ filter: /settingsStore$/, namespace: 'test' }, () => ({
+					contents: 'export default globalThis.captionTest.store;',
+				}));
+				plugin.onLoad({ filter: /electron-bridge$/, namespace: 'test' }, () => ({
+					contents: 'export const { ipcRenderer } = globalThis.captionTest;',
+				}));
+				plugin.onLoad({ filter: /^node:child_process$/, namespace: 'test' }, () => ({
+					contents: `import { spawn as nativeSpawn } from 'child_process';
+				export function spawn(...args) { const child = nativeSpawn(...args); globalThis.captionTest.track(child); return child; }`,
+				}));
+			},
+		},
+	],
+});
+const { registerObsCaptions, ObsCaptionSource, sharedSpeechRoot, sharedSpeechState, ObsCaptionCapture } = await import(
+	`data:text/javascript;base64,${Buffer.from(source.outputFiles[0].contents).toString('base64')}`
+);
+
+const speaker = { id: 'peer:test', name: 'あお', color: '#132ed1' };
+const localSpeaker = { id: 'local', name: '自分', color: '#c51111' };
+const browser = new ObsCaptionSource();
+const localUrl = await browser.open();
+const getPage = () => fetch(localUrl);
+const getCaptions = (url = localUrl) => fetch(`${url}/captions`).then((res) => res.json());
+try {
+	assert.match(await (await getPage()).text(), /speaker\.textContent = name/);
+	assert.match(await (await getPage()).text(), /new EventSource/);
+	assert.equal((await fetch(new URL('/captions', localUrl))).status, 404);
+	const response = await fetch(`${localUrl}/events`, { signal: AbortSignal.timeout(5000) });
+	assert.match(response.headers.get('Content-Type'), /text\/event-stream/);
+	const stream = response.body.getReader();
+	let buffered = '';
+	const decode = new TextDecoder();
+	async function nextCaptionEvent() {
+		while (!buffered.includes('\n\n')) {
+			const chunk = await stream.read();
+			assert.equal(chunk.done, false);
+			buffered += decode.decode(chunk.value, { stream: true });
+		}
+		const end = buffered.indexOf('\n\n');
+		const data = buffered
+			.slice(0, end)
+			.split('\n')
+			.find((line) => line.startsWith('data: '));
+		buffered = buffered.slice(end + 2);
+		return JSON.parse(data.slice(6));
+	}
+	try {
+		assert.deepEqual((await nextCaptionEvent()).lines, []);
+		browser.show(speaker, 'すぐ表示');
+		assert.equal((await nextCaptionEvent()).lines[0].text, 'すぐ表示');
+		browser.clear();
+		assert.deepEqual((await nextCaptionEvent()).lines, []);
+	} finally {
+		await stream.cancel();
+	}
+	browser.show(speaker, '<あいう>');
+	browser.show({ id: 'local', name: '自分' }, 'おはよう');
+	assert.deepEqual((await getCaptions()).lines, [
+		{ name: 'あお', color: '#132ed1', text: '<あいう>' },
+		{ name: '自分', text: 'おはよう' },
+	]);
+	browser.showNames = false;
+	assert.deepEqual((await getCaptions()).lines, [
+		{ name: '', color: '#132ed1', text: '<あいう>' },
+		{ name: '', text: 'おはよう' },
+	]);
+	browser.showNames = true;
+	browser.textColor = '#83aaff';
+	browser.colorSpeakers = false;
+	assert.deepEqual(await getCaptions(), {
+		textColor: '#83aaff',
+		fontFamily: '',
+		fontSize: 0,
+		outlineColor: 'white',
+		outlineColors: ['#ffffff'],
+		outlineWidths: [0],
+		lines: [
+			{ name: 'あお', text: '<あいう>' },
+			{ name: '自分', text: 'おはよう' },
+		],
+	});
+	browser.show({ id: 'peer:green', name: 'みどり' }, 'こんにちは');
+	browser.show({ id: 'peer:red', name: 'あか' }, '聞こえます');
+	assert.deepEqual(
+		(await getCaptions()).lines.map(({ name }) => name),
+		['自分', 'みどり', 'あか']
+	);
+	browser.show({ id: 'peer:green', name: 'みどり' }, 'もう一言');
+	assert.deepEqual(
+		(await getCaptions()).lines.map(({ name }) => name),
+		['自分', 'あか', 'みどり']
+	);
+	browser.clear();
+	assert.deepEqual((await getCaptions()).lines, []);
+} finally {
+	browser.close();
+}
+
+const model = sharedSpeechRoot();
+const sample = model && (process.env.BCL_OBS_CAPTION_TEST_WAV || join(model, 'sensevoice/ja.wav'));
+const wav = sample
+	? await readFile(sample).catch((error) => {
+			if (error.code !== 'ENOENT' || process.env.BCL_OBS_CAPTION_TEST_WAV) throw error;
+		})
+	: undefined;
+async function waitForCaptionLines(url, count, attempts) {
+	let lines = [];
+	for (let attempt = 0; lines.length < count && attempt < attempts; attempt++) {
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		lines = (await getCaptions(url)).lines;
+	}
+	return lines;
+}
+
+async function verifySharedSpeech(wav) {
+	const service = registerObsCaptions(
+		{
+			handle: (name, handler) => handlers.set(name, handler),
+			on: (name, listener) => listeners.set(name, listener),
+		},
+		(id) => id === 1
+	);
+	try {
+		const status = handlers.get('OBS_CAPTIONS_STATUS');
+		const transcribe = handlers.get('OBS_CAPTIONS_TRANSCRIBE');
+		assert.deepEqual(await status(), { state: 'ready', modelInstalled: true, url: undefined });
+		captionTest.store.set('obsCaptions', true);
+		const { url } = await status();
+		captionTest.store.set('obsCaptionFontFamily', 'Yu Gothic');
+		captionTest.store.set('obsCaptionFontSize', 56);
+		captionTest.store.set('obsCaptionOutlineColor', 'black');
+		const style = await getCaptions(url);
+		assert.equal(style.fontFamily, 'Yu Gothic');
+		assert.equal(style.fontSize, 56);
+		assert.equal(style.outlineColor, 'black');
+		assert.deepEqual(style.outlineColors, ['#000000']);
+		captionTest.store.set('obsCaptionOutlineCount', 3);
+		captionTest.store.set('obsCaptionOutlineColors', ['#eeee66', '#001155', '#ffaaaa']);
+		captionTest.store.set('obsCaptionOutlineWidths', [2, 0, 6]);
+		assert.deepEqual((await getCaptions(url)).outlineColors, ['#eeee66', '#001155', '#ffaaaa']);
+		assert.deepEqual((await getCaptions(url)).outlineWidths, [2, 0, 6]);
+		captionTest.store.set('obsCaptionOutlineCount', 2);
+		assert.deepEqual((await getCaptions(url)).outlineColors, ['#eeee66', '#001155']);
+		assert.deepEqual((await getCaptions(url)).outlineWidths, [2, 0]);
+		captionTest.store.set('obsCaptionOutlineCount', 3);
+		assert.deepEqual((await getCaptions(url)).outlineColors, ['#eeee66', '#001155', '#ffaaaa']);
+		assert.deepEqual((await getCaptions(url)).outlineWidths, [2, 0, 6]);
+		captionTest.store.set('obsCaptionFontFamily', '');
+		captionTest.store.set('obsCaptionFontSize', 0);
+		captionTest.store.set('obsCaptionOutlineColor', 'white');
+		captionTest.store.set('obsCaptionOutlineCount', 1);
+		captionTest.store.set('obsCaptionOutlineColors', []);
+		captionTest.store.set('obsCaptionOutlineWidths', []);
+		const defaults = await getCaptions(url);
+		assert.equal(defaults.fontFamily, '');
+		assert.equal(defaults.fontSize, 0);
+		assert.equal(defaults.outlineColor, 'white');
+		assert.deepEqual(defaults.outlineColors, ['#ffffff']);
+		assert.deepEqual(defaults.outlineWidths, [0]);
+		assert.equal(children.length, 0, 'turning captions on without active audio does not load the model');
+		await transcribe({ sender: { id: 2 } }, speaker, wav.toString('base64'));
+		assert.equal(children.length, 0, 'only the main voice renderer can submit audio');
+		const processors = [];
+		const capture = new ObsCaptionCapture({
+			sampleRate: 16000,
+			createScriptProcessor() {
+				const processor = { bufferSize: 2048, connect() {}, disconnect() {} };
+				processors.push(processor);
+				return processor;
+			},
+			createGain: () => ({ gain: {}, connect() {}, disconnect() {} }),
+		});
+		assert.equal(children.length, 1, 'active capture prepares the model before speech');
+		capture.attach({ connect() {}, disconnect() {} }, () => speaker);
+		capture.attach({ connect() {}, disconnect() {} }, () => localSpeaker);
+		const feed = (input) => {
+			for (const processor of processors) processor.onaudioprocess({ inputBuffer: { getChannelData: () => input } });
+		};
+		try {
+			const feedChunk = (offset) => {
+				const samples = new Float32Array(2048);
+				for (let i = 0; i < samples.length && offset + 2 * i < wav.length; i++) {
+					samples[i] = wav.readInt16LE(offset + 2 * i) / 32768;
+				}
+				feed(samples);
+			};
+			let offset = 44;
+			for (; offset < Math.min(wav.length, 44 + 16 * 4096); offset += 4096) feedChunk(offset);
+			if (!process.env.BCL_OBS_CAPTION_TEST_WAV) {
+				const [preview] = await waitForCaptionLines(url, 1, 75);
+				assert.equal(preview?.name, speaker.name, 'long speech displays a preview before the rest arrives');
+			}
+			for (; offset < wav.length; offset += 4096) feedChunk(offset);
+			for (let i = 0; i < 4; i++) feed(new Float32Array(2048));
+			const lines = await waitForCaptionLines(url, 2, 50);
+			assert.equal(lines.length, 2, 'overlapping speech from two inputs appears as separate captions');
+			for (const player of [speaker, localSpeaker]) {
+				const line = lines.find(({ name }) => name === player.name);
+				assert.equal(line?.color, player.color);
+				assert.match(line.text, /[ぁ-んァ-ン一-龯]/u);
+			}
+			assert.equal(children.length, 1);
+			capture.clear();
+			assert.equal(children[0].exitCode, null, 'clearing a game phase keeps the active model ready');
+			assert.deepEqual((await getCaptions(url)).lines, []);
+			const exited = once(children[0], 'exit');
+			captionTest.store.set('obsCaptions', false);
+			await exited;
+			assert.deepEqual((await getCaptions(url)).lines, []);
+			captionTest.store.set('obsCaptions', true);
+			assert.equal((await status()).url, url);
+			assert.equal(children.length, 1, 'reenabling captions waits for new audio');
+		} finally {
+			capture.close();
+		}
+		console.log('PASS shared Japanese model, voice capture, speaker attribution, and model release');
+	} finally {
+		service.close();
+	}
+}
+
+if (sharedSpeechState(model) === 'ready' && wav) {
+	await verifySharedSpeech(wav);
+} else {
+	console.log('SKIP native recognition: shared model or Japanese WAV fixture is unavailable');
+}
+console.log('PASS local OBS browser source, speaker colors, text color, and clearing');
