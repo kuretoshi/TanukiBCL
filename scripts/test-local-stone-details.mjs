@@ -8,17 +8,18 @@ const children = [],
 	requests = [];
 let writes = 0;
 globalThis.__stoneDetails = {
-	spawn() {
+	spawn(_exe, args) {
 		const child = new EventEmitter();
 		child.stdout = Object.assign(new EventEmitter(), { setEncoding() {} });
 		child.stderr = { resume() {} };
-		child.stdin = {
+		child.stdin = Object.assign(new EventEmitter(), {
 			write(line, callback) {
 				requests.push(JSON.parse(line));
 				callback?.();
 			},
-		};
+		});
 		child.kill = () => {};
+		child.model = args.at(-1);
 		children.push(child);
 		return child;
 	},
@@ -40,6 +41,10 @@ try {
 				name: 'isolated-native-worker',
 				setup(b) {
 					b.onResolve({ filter: /^node:child_process$/ }, () => ({ path: 'spawn', namespace: 'fixture' }));
+					b.onResolve({ filter: /^\.\/japaneseSpeech$/ }, () => ({ path: 'model', namespace: 'fixture' }));
+					b.onLoad({ filter: /^model$/, namespace: 'fixture' }, () => ({
+						contents: 'export const japaneseSpeechRoot = async () => "fixture-ja-v1"',
+					}));
 					b.onResolve({ filter: /^node:fs$/ }, () => ({ path: 'fs', namespace: 'fixture' }));
 					b.onResolve({ filter: /^\.\/vcRuntime$/ }, () => ({ path: 'runtime', namespace: 'fixture' }));
 					b.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({
@@ -47,7 +52,7 @@ try {
 							path === 'spawn'
 								? 'export const spawn=(...a)=>globalThis.__stoneDetails.spawn(...a)'
 								: path === 'fs'
-									? 'export const existsSync=()=>true,readFileSync=()=>"{\\"enabled\\":true}",writeFileSync=(...a)=>globalThis.__stoneDetails.write(...a)'
+									? 'export const renameSync=()=>globalThis.__stoneDetails.write(),unlinkSync=()=>globalThis.__stoneDetails.write(),existsSync=()=>true,readFileSync=()=>"{\\"enabled\\":true}",writeFileSync=(...a)=>globalThis.__stoneDetails.write(...a)'
 									: 'export const vcRuntimeInstalled=()=>true',
 					}));
 					if (baseline)
@@ -93,6 +98,7 @@ try {
 	async function respond(call, response) {
 		const before = requests.length;
 		const pending = call();
+		await new Promise((resolve) => setImmediate(resolve));
 		assert.equal(requests.length, before + 1, 'Exactly one native inference request per call');
 		const line = JSON.stringify({ id: requests.at(-1).id, ...response }) + '\n';
 		children.at(-1).stdout.emit('data', line.slice(0, 9));
@@ -138,6 +144,10 @@ try {
 		undefined
 	);
 	assert.equal(children.length, 1, 'Details and legacy methods reuse one native model process');
+	assert.equal(children[0].model, 'fixture-ja-v1', 'Role recognition uses the trained model');
+	assert.equal(await respond(() => worker.transcribeText(wav, signal()), { text: '変身' }), '変身');
+	assert.equal(children.length, 2);
+	assert.match(children[1].model, /sherpa-2\.0\.2$/, 'A worker error falls back to the original model');
 	const before = requests.length;
 	assert.equal(await worker.transcribeStone(wav, 8, AbortSignal.abort()), undefined);
 	assert.equal(await worker.transcribeStone(new Uint8Array(), 8, signal()), undefined);
