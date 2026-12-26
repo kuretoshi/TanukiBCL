@@ -297,8 +297,10 @@ fn dimension(value: &Value, fallback: &str) -> String {
     }
 }
 fn cosmetic_style(s: &State, top: &str, left: &str, width: &str) -> String {
+    let relative = left.strip_suffix("px").map(|v| format!("{v}%"));
+    let left = relative.as_deref().unwrap_or(left);
     if s.view == "overlay" {
-        format!("top:calc(22% + {top});left:calc({left} - 5.75px);width:{width}")
+        format!("top:calc(22% + {top});left:calc({left} - 5.75%);width:{width}")
     } else {
         format!("top:{top};width:{width};left:{left}")
     }
@@ -471,7 +473,7 @@ mod tests {
         ] {
             let html = cosmetic(&state, &format!("Modded_Test_{id}"), part, 5, None);
             assert!(html.contains("?color=5&amp;adaptive=1"));
-            assert!(html.contains("top:-52%;width:140%;left:-18px"));
+            assert!(html.contains("top:-52%;width:140%;left:-18%"));
         }
         let html = cosmetic(&state, "Modded_Test_Visor", "visor", 5, None);
         assert!(html.contains("data-snr-scale=true"));

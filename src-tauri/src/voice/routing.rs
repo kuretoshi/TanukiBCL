@@ -65,6 +65,8 @@ mod wall_ear_tests {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Effects {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub automatic: Option<f64>,
     pub pitch: Option<super::pitch::Parameters>,
     pub echo: f64,
     pub filter: Option<Filter>,
@@ -686,7 +688,8 @@ pub(super) fn route_at(
         meeting_fallback,
         gain > 0.0,
     );
-    effects.pitch = (tuning.pitch != 0.0).then_some(super::pitch::Parameters {
+    effects.automatic = tuning.automatic;
+    effects.pitch = (tuning.automatic.is_some() || tuning.pitch != 0.0).then_some(super::pitch::Parameters {
         pitch: 2.0_f64.powf(tuning.pitch / 100.0),
         formant: 1.0,
         squash: 0.0,

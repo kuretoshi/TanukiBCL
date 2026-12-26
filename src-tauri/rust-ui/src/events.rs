@@ -1360,7 +1360,7 @@ fn bind_image_events(document: &web_sys::Document) -> Result<(), JsValue> {
                     .any(|c| c.is_control() || "'\"()<>\\".contains(c))
             {
                 if let Some(parent) = image.parent_element() {
-                    let _=parent.set_attribute("style",&format!("mask-image:url('{source}');mask-size:140% auto;mask-position:-24px -18px;mask-repeat:no-repeat"));
+                    let _=parent.set_attribute("style",&format!("mask-image:url('{source}');mask-size:140% auto;mask-position:-23.75cqw -30cqw;mask-repeat:no-repeat"));
                 }
             }
         }

@@ -274,6 +274,7 @@ impl Berserker {
 #[derive(Default)]
 pub struct Processor {
     config: Effects,
+    automatic: Option<Box<super::automatic::Matcher>>,
     pitch: Option<super::pitch::Processor>,
     berserker: Option<Berserker>,
     tuning_echo: Option<Echo>,
@@ -287,6 +288,9 @@ impl Processor {
             self.berserker.get_or_insert_with(Berserker::default);
         } else {
             self.berserker = None;
+        }
+        if config.automatic.is_some() != self.config.automatic.is_some() {
+            self.automatic = config.automatic.map(|_| Box::default());
         }
         if config.pitch.is_some() != self.config.pitch.is_some() {
             self.pitch = config.pitch.map(|_| super::pitch::Processor::default());
@@ -316,7 +320,13 @@ impl Processor {
     }
     pub fn process(&mut self, mut sample: [f32; 2]) -> [f32; 2] {
         if let Some(pitch) = &mut self.pitch {
-            sample = pitch.process(sample, self.config.pitch.unwrap());
+            let mut parameters = self.config.pitch.unwrap();
+            if let Some(auto) = &mut self.automatic {
+                parameters.pitch = auto.observe(sample);
+                sample = auto.apply(pitch.process(sample, parameters),self.config.automatic.unwrap_or(0.));
+            } else {
+                sample = pitch.process(sample, parameters);
+            }
         }
         if let Some(berserker) = &mut self.berserker {
             sample = berserker.process(sample, self.config.berserker);

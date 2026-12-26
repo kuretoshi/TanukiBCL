@@ -186,6 +186,10 @@ export const settingsStore = new Store<ISettings>({
 			type: 'boolean',
 			default: false,
 		},
+		streamKitEnabled: { type: 'boolean', default: false },
+		streamKitDiscordPrimary: { type: 'boolean', default: false },
+		streamKitUrl: { type: 'string', default: '' },
+		discordUserIds: { type: 'object', default: {}, additionalProperties: { type: 'string' } },
 		crewVolumeAsGhost: {
 			type: 'number',
 			default: 100,
@@ -219,6 +223,8 @@ export const settingsStore = new Store<ISettings>({
 				type: 'object',
 				additionalProperties: false,
 				properties: {
+					autoPitch: { type: 'boolean' },
+					timbre: { type: 'number', minimum: 0, maximum: 100 },
 					pitch: { type: 'number', minimum: -100, maximum: 100 },
 					reverb: { type: 'number', minimum: 0, maximum: 100 },
 					echo: { type: 'number', minimum: 0, maximum: 100 },
@@ -278,6 +284,7 @@ export const settingsStore = new Store<ISettings>({
 			type: 'boolean',
 			default: false,
 		},
+		obsDiscordEnabled: { type: 'boolean', default: false },
 		obsCaptions: { type: 'boolean', default: false },
 		obsCaptionPeers: { type: 'boolean', default: true },
 		obsCaptionMaxSpeakers: { type: 'integer', minimum: 1, maximum: 20, default: 3 },

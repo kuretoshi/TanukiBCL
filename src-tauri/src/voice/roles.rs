@@ -184,6 +184,7 @@ pub fn ghosts(state: &Value, p: &Value, rules: &Value) -> bool {
 }
 #[derive(Clone, Copy, Default)]
 pub struct Tuning {
+    pub automatic: Option<f64>,
     pub pitch: f64,
     pub reverb: f64,
     pub echo: f64,
@@ -207,6 +208,7 @@ pub(super) fn configured(shared: &Value, id: &str) -> Tuning {
     let strength = number(shared, key, 100.0).clamp(0.0, 100.0);
     let value = &shared["voiceEffectTunings"][id];
     let mut t = Tuning {
+        automatic: (value["autoPitch"] == true).then(|| number(value,"timbre",70.).clamp(0.,100.)/100.),
         pitch: number(value, "pitch", strength * sign).clamp(-100.0, 100.0),
         reverb: number(value, "reverb", if reverb { strength } else { 0.0 }).clamp(0.0, 100.0),
         echo: number(value, "echo", if echo { strength } else { 0.0 }).clamp(0.0, 100.0),
@@ -341,6 +343,7 @@ pub fn tuning(
     .flatten()
     {
         let extra = configured(shared, id);
+        t.automatic = t.automatic.or(extra.automatic);
         t.pitch += extra.pitch;
         t.reverb = t.reverb.max(extra.reverb);
         t.echo = t.echo.max(extra.echo);

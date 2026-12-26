@@ -27,7 +27,7 @@ export async function createVoiceEffectPreview(
 			.catch(() => {
 				/* Keep pitch-neutral tails available without worklet support. */
 			}));
-	if (latest.pitch !== 0) await preparePitch();
+	if ((latest.autoPitch || latest.pitch !== 0)) await preparePitch();
 	try {
 		const url = import.meta.env.DEV ? `${window.location.origin}/sounds/reverb.ogx` : 'app://bundle/sounds/reverb.ogx';
 		buffer = await context.decodeAudioData(await (await fetch(url)).arrayBuffer());
@@ -44,7 +44,7 @@ export async function createVoiceEffectPreview(
 	const update = (value: VoiceEffectTuning) => {
 		latest = normalizeVoiceEffectTuning(value);
 		apply();
-		if (latest.pitch !== 0 && !pitchPreparation) void preparePitch().then(apply);
+		if ((latest.autoPitch || latest.pitch !== 0) && !pitchPreparation) void preparePitch().then(apply);
 	};
 	update(tuning);
 	return {

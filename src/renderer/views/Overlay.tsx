@@ -12,6 +12,8 @@ import { nosDisplayColor } from '../../common/NosSnapshot';
 import { modList } from '../../common/Mods';
 import { snrMeetingPage } from '../../common/SnrMeeting';
 import { reconcileMeetingPlayers, sortMeetingPlayers } from '../../common/meetingOrder';
+import { canShowDiscordAvatar, discordPlayerKey } from '../../common/StreamKit';
+import { useStreamKit } from '../lib/useStreamKit';
 
 interface UseStylesProps {
 	height: number;
@@ -158,13 +160,7 @@ const Overlay: React.FC = function () {
 				<MeetingHud gameState={gameState} voiceState={voiceState} playerColors={playerColors} />
 			)}
 			{settings.overlayPosition !== 'hidden' && (
-				<AvatarOverlay
-					playerColors={playerColors}
-					voiceState={voiceState}
-					gameState={gameState}
-					position={settings.overlayPosition}
-					compactOverlay={settings.compactOverlay}
-				/>
+				<AvatarOverlay playerColors={playerColors} voiceState={voiceState} gameState={gameState} settings={settings} />
 			)}
 		</>
 	);
@@ -223,21 +219,36 @@ const OverlayWatermark: React.FC<OverlayWatermarkProps> = ({
 	);
 };
 
+function DiscordOverlayIcon({ src, talking }: { src: string; talking: boolean }) {
+	const [loaded, setLoaded] = useState(false);
+	return (
+		<img
+			className={`overlay-discord-icon${talking ? ' talking' : ''}`}
+			src={src}
+			alt=""
+			referrerPolicy="no-referrer"
+			hidden={!loaded}
+			onLoad={() => setLoaded(true)}
+			onError={() => setLoaded(false)}
+		/>
+	);
+}
+
 interface AvatarOverlayProps {
 	playerColors: string[][];
 	voiceState: VoiceState;
 	gameState: AmongUsState;
-	position: ISettings['overlayPosition'];
-	compactOverlay: boolean;
+	settings: ISettings;
 }
 
 const AvatarOverlay: React.FC<AvatarOverlayProps> = ({
 	playerColors,
 	voiceState,
 	gameState,
-	position,
-	compactOverlay,
+	settings,
 }: AvatarOverlayProps) => {
+	const { overlayPosition: position, compactOverlay } = settings;
+	const streamKit = useStreamKit(settings, gameState.players);
 	const players = useMemo(() => {
 		if (!gameState.players) return null;
 		return gameState.players
@@ -270,6 +281,7 @@ const AvatarOverlay: React.FC<AvatarOverlayProps> = ({
 		isOnSide &&
 		(!compactOverlay || position === 'right1' || position === 'left1');
 	const classnames: string[] = ['overlay-wrapper'];
+	if (settings.streamKitDiscordPrimary) classnames.push('discord-primary');
 	if (gameState.gameState == GameState.UNKNOWN || gameState.gameState == GameState.MENU) {
 		classnames.push('gamestate_menu');
 	} else {
@@ -299,37 +311,43 @@ const AvatarOverlay: React.FC<AvatarOverlayProps> = ({
 			return;
 		}
 		const talking = cloneTalking || (voiceActivity && !player.inVent);
-		// const audio = voiceState.audioConnected[peer];
+		const discordId = settings.discordUserIds?.[discordPlayerKey(player)];
+		const discordIcon = discordId && canShowDiscordAvatar(gameState, player) && streamKit?.avatars[discordId];
 		avatars.push(
 			<div key={player.id} className="player_wrapper">
 				<div>
-					<Avatar
-						colorPalette={
-							playerColors[
-								player.currentOutfit > 0 && player.currentOutfit <= 10 && player.appearanceColorId >= 0
-									? player.appearanceColorId
-									: player.colorId
-							]
-						}
-						key={player.id}
-						// connectionState={!connected ? 'disconnected' : audio ? 'connected' : 'novoice'}
-						player={player}
-						showborder={isOnSide && !compactOverlay}
-						muted={voiceState.muted && player.isLocal}
-						deafened={voiceState.deafened && player.isLocal}
-						connectionState={'connected'}
-						talking={talking}
-						borderColor={player.isLocal && vadHidden && !cloneTalking ? 'gray' : '#2ecc71'}
-						isUsingRadio={
-							voiceState.impostorRadioClientIds?.includes(player.clientId) ??
-							voiceState.impostorRadioClientId == player.clientId
-						}
-						isAlive={!voiceState.otherDead[player.clientId] || (player.isLocal && !player.isDead)}
-						size={100}
-						lookLeft={!(positionParse === 'left' || positionParse === 'bottom_left')}
-						showHat={true}
-						mod={gameState.mod}
-					/>
+					<div className="overlay-avatar">
+						{discordIcon && <DiscordOverlayIcon key={discordIcon} src={discordIcon} talking={talking} />}
+						<div className="overlay-character">
+							<Avatar
+								colorPalette={
+									playerColors[
+										player.currentOutfit > 0 && player.currentOutfit <= 10 && player.appearanceColorId >= 0
+											? player.appearanceColorId
+											: player.colorId
+									]
+								}
+								key={player.id}
+								// connectionState={!connected ? 'disconnected' : audio ? 'connected' : 'novoice'}
+								player={player}
+								showborder={isOnSide && !compactOverlay}
+								muted={voiceState.muted && player.isLocal}
+								deafened={voiceState.deafened && player.isLocal}
+								connectionState={'connected'}
+								talking={talking}
+								borderColor={player.isLocal && vadHidden && !cloneTalking ? 'gray' : '#2ecc71'}
+								isUsingRadio={
+									voiceState.impostorRadioClientIds?.includes(player.clientId) ??
+									voiceState.impostorRadioClientId == player.clientId
+								}
+								isAlive={!voiceState.otherDead[player.clientId] || (player.isLocal && !player.isDead)}
+								size={100}
+								lookLeft={!(positionParse === 'left' || positionParse === 'bottom_left')}
+								showHat={true}
+								mod={gameState.mod}
+							/>
+						</div>
+					</div>
 				</div>
 				{showName && (
 					<span

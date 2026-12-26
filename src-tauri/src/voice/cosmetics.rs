@@ -28,6 +28,8 @@ pub struct Relay {
     pending: Vec<Pending>,
     active: HashSet<String>,
     obs: HashSet<String>,
+    outfit_sent: HashMap<String, Instant>,
+    outfit_time: Option<Instant>,
     sent: HashSet<String>,
     retry: VecDeque<(String, Instant)>,
     requests: VecDeque<(String, String)>,
@@ -123,7 +125,7 @@ impl Relay {
         self.active.clear();
         self.obs.clear();
         for p in state["players"].as_array().into_iter().flatten() {
-            if mobile {
+            if mobile || obs {
                 let parts = if state["mod"] == "SUPER_NEW_ROLES" {
                     snr_sources(p)
                 } else if state["mod"] == "NoS" {
@@ -290,6 +292,93 @@ impl Relay {
                 source: source.clone(),
                 task,
             });
+        }
+    }
+    // Keep the original skin request protocol for older sources. Send only
+    // bounded, referenced PNGs and replay them for newly connected browsers.
+    pub fn obs_outfits(&mut self, state: &Value, frame: &mut Value) {
+        if state["camouflaged"] == true
+            || state["mixupSabotaged"] == true
+            || !matches!(state["mod"].as_str(), Some("NoS" | "SUPER_NEW_ROLES"))
+        {
+            return;
+        }
+        self.outfit_sent
+            .retain(|_, at| at.elapsed() < Duration::from_secs(10));
+        let mut send = None;
+        let ready = self
+            .outfit_time
+            .is_none_or(|at| at.elapsed() >= Duration::from_millis(120));
+        let Some(players) = state["players"].as_array() else {
+            return;
+        };
+        for (p, row) in players.iter().zip(
+            frame["overlayState"]["players"]
+                .as_array_mut()
+                .into_iter()
+                .flatten(),
+        ) {
+            if p["isDead"] == true || p["disconnected"] == true || p["isDummy"] == true {
+                continue;
+            }
+            let parts = if state["mod"] == "SUPER_NEW_ROLES" {
+                snr_sources(p)
+            } else {
+                p["nosCosmetics"].as_object().cloned().unwrap_or_default()
+            };
+            for (slot, src) in parts {
+                if !matches!(
+                    slot.as_str(),
+                    "hat"
+                        | "hat2"
+                        | "hatBack"
+                        | "hat2Back"
+                        | "visor"
+                        | "visor2"
+                        | "skin"
+                        | "bodyMask"
+                ) {
+                    continue;
+                }
+                let Some(asset) = self
+                    .cache
+                    .iter()
+                    .find(|a| Some(a.source.as_str()) == src.as_str() && a.png.len() <= 96000)
+                else {
+                    continue;
+                };
+                let Some(key) = asset.id.get(..36) else {
+                    continue;
+                };
+                row["outfit"][&slot] =
+                    json!({"key":key,"top":"-52%","left":"-18px","width":"140%"});
+                if asset.scaled && slot.starts_with("visor") {
+                    use base64::engine::general_purpose::STANDARD;
+                    if let Some(bytes) = asset
+                        .png
+                        .strip_prefix("data:image/png;base64,")
+                        .and_then(|s| s.get(..32))
+                        .and_then(|s| STANDARD.decode(s).ok())
+                        .filter(|b| b.len() >= 24)
+                    {
+                        let w = u32::from_be_bytes(bytes[16..20].try_into().unwrap()) as f64;
+                        let h = u32::from_be_bytes(bytes[20..24].try_into().unwrap()) as f64;
+                        if w > 0. && h > 0. {
+                            let width = (w * 140. / (115. * 8. / 3.)).min(140.);
+                            row["outfit"][&slot] = json!({"key":key,"width":format!("{width:.4}%"),"left":format!("{:.4}px",56.-width/2.),"top":format!("{:.4}%",22.-h*width/w/2.)});
+                        }
+                    }
+                }
+                if ready && send.is_none() && !self.outfit_sent.contains_key(key) {
+                    send = Some((key.to_owned(), asset.png.clone()));
+                }
+            }
+        }
+        if let Some((key, image)) = send {
+            let now = Instant::now();
+            self.outfit_sent.insert(key.clone(), now);
+            self.outfit_time = Some(now);
+            frame["outfitImages"][key] = json!(image);
         }
     }
     pub fn resend(&mut self, ids: Option<&Value>) {
@@ -507,6 +596,38 @@ mod tests {
         p["snrHat2Id"] = Value::Null;
         p["snrVisor2Id"] = Value::Null;
         assert_eq!(snr_sources(&p).len(), 2);
+    }
+    #[test]
+    fn obs_layers_preserve_legacy_fields_and_replay_only_referenced_images() {
+        let state = json!({"mod":"SUPER_NEW_ROLES","players":[snr_player()]});
+        let mut relay = Relay::default();
+        for slot in ["hat2", "visor2"] {
+            let source = snr_sources(&state["players"][0])[slot]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            relay.cache.push_back(Asset {
+                source,
+                id: "a".repeat(64),
+                png: "data:image/png;base64,AAAA".into(),
+                len: 3,
+                scaled: false,
+                metadata_known: true,
+            });
+        }
+        let mut frame = json!({"overlayState":{"players":[{"hatId":"legacy"}]}});
+        relay.obs_outfits(&state, &mut frame);
+        assert_eq!(frame["overlayState"]["players"][0]["hatId"], "legacy");
+        for slot in ["hat2", "visor2"] {
+            assert_eq!(
+                frame["overlayState"]["players"][0]["outfit"][slot]["key"],
+                "a".repeat(36)
+            );
+        }
+        assert_eq!(frame["outfitImages"].as_object().unwrap().len(), 1);
+        frame.as_object_mut().unwrap().remove("outfitImages");
+        relay.obs_outfits(&state, &mut frame);
+        assert!(frame["outfitImages"].is_null());
     }
     #[test]
     fn snr_mobile_reuses_bounded_png_frames_and_special_visor_metadata() {

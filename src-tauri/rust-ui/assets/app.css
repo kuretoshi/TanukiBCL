@@ -99,7 +99,7 @@ select option,select optgroup{background-color:#29252e;color:#fff}
 .overlay-surface .avatar{width:100%;height:0;padding-bottom:100%;border:2.5px solid transparent;border-radius:50%;margin:0;filter:none;transform:none;transition:border-color .2s ease-out}
 .overlay-surface .avatar-paint{inset:auto;top:-2.5px;left:-2.5px;width:100%;height:0;padding-bottom:100%;border:2.5px solid transparent;border-radius:50%;overflow:hidden}
 .overlay-surface .avatar .body-group{inset:0}
-.overlay-surface .avatar .base{width:105%;height:auto;object-fit:initial;top:22%;left:-7px}
+.overlay-surface .avatar .base{width:105%;height:auto;object-fit:initial;top:22%;left:-7%}
 .overlay-surface .ghost .cosmetic{display:none}
 .overlay-surface .badge{left:50%;top:50%;right:auto;bottom:auto;transform:translate(-50%,-50%);background:#ea3c2a;border:2px solid #690a00;border-radius:50%;padding:2px;display:flex}
 .overlay-surface .badge:empty{display:none}
@@ -114,3 +114,5 @@ select option,select optgroup{background-color:#29252e;color:#fff}
 .stone-dictionary-entry>div:last-child{display:flex;gap:6px;flex-shrink:0}
 
 .dictionary-panel{box-sizing:border-box;height:100%;padding:16px;overflow:auto;}
+
+.avatar:has(.body-group) { container-type: inline-size; }

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { TFunction } from 'i18next';
+import { FormControlLabel, Switch } from '@mui/material';
 import Box from '@mui/material/Box';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
@@ -57,7 +58,7 @@ const VoiceEffectsSection: React.FC<Props> = ({ t, settings, setSettings, gameSt
 	const effectId = available.find(({ id }) => id === selectedEffect)?.id ?? 'disguise';
 	const tuning = getVoiceEffectTuning(settings, effectId);
 	const rokuro = getRokuroVoice(settings.rokuroVoice);
-	const updateTuning = (axis: keyof VoiceEffectTuning, value: number, persist: boolean) =>
+	const updateTuning = (axis: keyof VoiceEffectTuning, value: number | boolean, persist: boolean) =>
 		setSettings(
 			'voiceEffectTunings',
 			{ ...settings.voiceEffectTunings, [effectId]: { ...tuning, [axis]: value } },
@@ -97,6 +98,13 @@ const VoiceEffectsSection: React.FC<Props> = ({ t, settings, setSettings, gameSt
 				</Typography>
 			</Box>
 			<Box key={effectId}>
+				<FormControlLabel sx={{ mx: 1 }} label={t('settings.voice_effects.auto_pitch')}
+						control={<Switch checked={!!tuning.autoPitch} onChange={(_, value) => updateTuning('autoPitch', value, true)} />} />
+				{tuning.autoPitch ? (
+					<SliderRow label={t('settings.voice_effects.timbre')} value={tuning.timbre ?? 70}
+						min={0} max={100} step={5} format={(value) => `${value}%`}
+						onChange={(value, persist) => updateTuning('timbre', value, persist)} />
+				) : (
 				<SliderRow
 					label={t('settings.voice_effects.pitch')}
 					description={t('settings.voice_effects.pitch_help')}
@@ -108,6 +116,7 @@ const VoiceEffectsSection: React.FC<Props> = ({ t, settings, setSettings, gameSt
 					format={(value) => `${value > 0 ? '+' : ''}${value}`}
 					onChange={(value, persist) => updateTuning('pitch', value, persist)}
 				/>
+				)}
 				{(['reverb', 'echo'] as const).map((axis) => (
 					<SliderRow
 						key={axis}

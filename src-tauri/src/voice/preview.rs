@@ -17,6 +17,7 @@ impl Preview {
             return Ok(());
         }
         let t = &value["tuning"];
+        let automatic = (t["autoPitch"] == true).then(|| number(t,"timbre",70.).clamp(0.,100.)/100.);
         let pitch = number(t, "pitch", f64::NAN);
         let reverb = number(t, "reverb", f64::NAN);
         let echo = number(t, "echo", f64::NAN);
@@ -34,7 +35,8 @@ impl Preview {
             0.
         };
         self.fx.configure(Effects {
-            pitch: (pitch != 0.).then_some(super::pitch::Parameters {
+            automatic,
+            pitch: (automatic.is_some() || pitch != 0.).then_some(super::pitch::Parameters {
                 pitch: 2f64.powf(pitch / 100.),
                 formant: 1.,
                 squash: 0.,

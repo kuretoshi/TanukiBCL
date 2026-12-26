@@ -19,6 +19,8 @@ export type VoiceEffectStrengthKey = (typeof voiceEffectDefinitions)[VoiceEffect
 export interface VoiceEffectTuning {
 	/** -100: one octave lower; 0: original pitch; +100: one octave higher. */
 	pitch: number;
+	autoPitch?: boolean;
+	timbre?: number;
 	reverb: number;
 	echo: number;
 }
@@ -37,6 +39,8 @@ export function normalizeVoiceEffectTuning(
 	fallback: VoiceEffectTuning = { pitch: 0, reverb: 0, echo: 0 }
 ): VoiceEffectTuning {
 	return {
+		...(value?.autoPitch === true ? { autoPitch: true } : {}),
+		...(value?.timbre !== undefined ? { timbre: bounded(value.timbre, 0, 100, 70) } : {}),
 		pitch: bounded(value?.pitch, -100, 100, fallback.pitch),
 		reverb: bounded(value?.reverb, 0, 100, fallback.reverb),
 		echo: bounded(value?.echo, 0, 100, fallback.echo),
@@ -47,7 +51,8 @@ export function normalizeVoiceEffectTuning(
 export function getVoiceEffectTuning(settings: VoiceEffectTuningSettings, id: VoiceEffectId): VoiceEffectTuning {
 	const definition = voiceEffectDefinitions[id];
 	const strength = bounded(settings[definition.strengthKey], 0, 100, 100);
-	return normalizeVoiceEffectTuning(settings.voiceEffectTunings?.[id], {
+	const preset = settings.voiceEffectTunings?.[id];
+	return normalizeVoiceEffectTuning(preset, {
 		pitch: strength === 0 ? 0 : definition.pitchSign * strength,
 		reverb: definition.reverb ? strength : 0,
 		echo: definition.echo ? strength : 0,
@@ -68,9 +73,11 @@ export function combineVoiceEffectTunings(tunings: readonly VoiceEffectTuning[])
 		}),
 		{ pitch: 0, reverb: 0, echo: 0 }
 	);
+	const automatic = tunings.find((tuning) => tuning.autoPitch);
+	if (automatic) return { ...combined, autoPitch: true, timbre: automatic.timbre ?? 70 };
 	return { ...combined, pitch: bounded(combined.pitch, -100, 100, 0) };
 }
 
 export function isNeutralVoiceEffectTuning(tuning: VoiceEffectTuning): boolean {
-	return tuning.pitch === 0 && tuning.reverb === 0 && tuning.echo === 0;
+	return !tuning.autoPitch && tuning.pitch === 0 && tuning.reverb === 0 && tuning.echo === 0;
 }

@@ -296,7 +296,8 @@ impl Echo {
         self.strength = tuning.echo as f32 / 100.;
         self.fx.configure(if self.until > t * 48 {
             Effects {
-                pitch: (tuning.pitch != 0.).then_some(super::pitch::Parameters {
+                automatic: tuning.automatic,
+                pitch: (tuning.automatic.is_some() || tuning.pitch != 0.).then_some(super::pitch::Parameters {
                     pitch: 2f64.powf(tuning.pitch / 100.),
                     formant: 1.,
                     squash: 0.,
@@ -491,7 +492,7 @@ impl Book {
             let tuning = super::roles::configured(shared, "nosBibiri");
             if key != "local"
                 && slot.allowed
-                && (tuning.pitch != 0. || tuning.echo > 0. || tuning.reverb > 0.)
+                && (tuning.automatic.is_some() || tuning.pitch != 0. || tuning.echo > 0. || tuning.reverb > 0.)
             {
                 let event = entry("nosBibiriEchoes")
                     .and_then(|e| e["unixMs"].as_u64())

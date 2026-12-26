@@ -326,7 +326,7 @@ mod tests {
         s.game["players"][0]["nosCosmetics"]["hat"] = json!("https://example.test/hat.png");
         s.game["nosReadStatus"] = json!({"failed":true,"message":"Reading <players>"});
         let html = render(&s);
-        assert!(html.contains("top:calc(22% + -52%);left:calc(-18px - 5.75px);width:140%"));
+        assert!(html.contains("top:calc(22% + -52%);left:calc(-18% - 5.75%);width:140%"));
         assert!(html.contains("background-color:#581e24"));
         assert!(html.contains("<div role=status>Reading &lt;players&gt;</div>"));
         assert!(!html.contains("class=notice"));

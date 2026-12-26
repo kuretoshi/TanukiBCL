@@ -120,7 +120,7 @@ function subscribeToHats(listener: () => void): () => void {
 	};
 }
 
-function getHatsSnapshot(): number {
+export function getHatsSnapshot(): number {
 	return hatsRevision;
 }
 

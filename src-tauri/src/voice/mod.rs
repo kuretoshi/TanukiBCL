@@ -1,6 +1,7 @@
 //! Native voice engine. Audio and networking outlive every WebView.
 mod access;
 mod audio;
+mod automatic;
 mod bit_voice;
 mod bridge;
 mod control;

@@ -20,6 +20,10 @@
     "overlayPosition": "right",
     "meetingOverlay": true,
     "enableOverlay": false,
+    "streamKitEnabled": false,
+    "streamKitDiscordPrimary": false,
+    "streamKitUrl": "",
+    "discordUserIds": {},
     "crewVolumeAsGhost": 100,
     "ghostVolumeAsImpostor": 10,
     "masterVolume": 100,
@@ -49,6 +53,7 @@
     "hardware_acceleration": true,
     "enableSpatialAudio": true,
     "obsOverlay": false,
+    "obsDiscordEnabled": false,
     "obsCaptions": false,
     "obsCaptionPeers": true,
     "obsCaptionMaxSpeakers": 3,
@@ -1902,6 +1907,8 @@
           "afterlife": "Ghosts"
         },
         "voice_effects": {
+          "auto_pitch": "Match pitch automatically",
+          "timbre": "Voice tone matching",
           "title": "Voice Effects",
           "preview_title": "Effect Test",
           "preview_target": "Effect to adjust",
@@ -3977,6 +3984,8 @@
           "afterlife": "霊界"
         },
         "voice_effects": {
+          "auto_pitch": "声の高さを自動調整",
+          "timbre": "声質をそろえる強さ",
           "title": "ボイスエフェクト",
           "preview_title": "エフェクトテスト",
           "preview_target": "編集するエフェクト",

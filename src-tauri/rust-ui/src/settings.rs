@@ -823,7 +823,7 @@ pub fn tuning(s: &State, id: &str) -> Value {
         .unwrap_or(100.0)
         .clamp(0.0, 100.0);
     let stored = &s.settings["voiceEffectTunings"][id];
-    json!({"pitch":stored["pitch"].as_f64().unwrap_or(strength*definition.3 as f64).clamp(-100.0,100.0),"reverb":stored["reverb"].as_f64().unwrap_or(if definition.4{strength}else{0.0}).clamp(0.0,100.0),"echo":stored["echo"].as_f64().unwrap_or(if definition.5{strength}else{0.0}).clamp(0.0,100.0)})
+    json!({"autoPitch":stored["autoPitch"]==true,"timbre":stored["timbre"].as_f64().unwrap_or(70.).clamp(0.,100.),"pitch":stored["pitch"].as_f64().unwrap_or(strength*definition.3 as f64).clamp(-100.0,100.0),"reverb":stored["reverb"].as_f64().unwrap_or(if definition.4{strength}else{0.0}).clamp(0.0,100.0),"echo":stored["echo"].as_f64().unwrap_or(if definition.5{strength}else{0.0}).clamp(0.0,100.0)})
 }
 fn effect_available(s: &State, id: &str) -> bool {
     let mode = s.effective_game()["mod"].as_str().unwrap_or("");
@@ -871,7 +871,9 @@ fn effects(s: &State) -> String {
         .collect::<String>();
     let tuning = tuning(s, id);
     let mut html=format!("<div class=row-content><label>{}</label><select data-action=select-effect aria-label=\"{}\">{choices}</select><p class=hint>{}</p></div>",e(&s.t("settings.voice_effects.preview_target")),e(&s.t("settings.voice_effects.preview_target")),e(&s.t("settings.voice_effects.tuning_help")));
-    for axis in ["pitch", "reverb", "echo"] {
+    let automatic = tuning["autoPitch"] == true;
+    html.push_str(&format!(r#"<label class=setting-row><span>{}</span><input type=checkbox data-effect-axis=autoPitch {}></label>"#, e(&s.t("settings.voice_effects.auto_pitch")), if automatic {"checked"} else {""}));
+    for axis in [if automatic {"timbre"} else {"pitch"}, "reverb", "echo"] {
         html.push_str(&format!("<div class=setting-row><div><label>{}</label>{}</div><div class=setting-control><div class=range><input type=range data-effect-axis={axis} min={} max=100 step=5 value={}><output>{}{}</output></div></div></div>",e(&s.t(&format!("settings.voice_effects.{axis}"))),if axis=="pitch"{format!("<p class=hint>{}</p>",e(&s.t("settings.voice_effects.pitch_help")))}else{String::new()},if axis=="pitch"{-100}else{0},tuning[axis],if axis=="pitch"&&tuning[axis].as_f64().unwrap_or(0.0)>0.0{"+"}else{""},if axis=="pitch"{text(&tuning[axis])}else{format!("{}%",text(&tuning[axis]))}));
     }
     if id == "nosRokurokubi" {

@@ -1,6 +1,6 @@
 import ConnectionIndicator from '../components/ConnectionIndicator';
 import { isLiteRuntime } from '../../common/appVariant';
-import React, { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Typography from '@mui/material/Typography';
 import { styled, useTheme } from '@mui/material/styles';
 import Box from '@mui/material/Box';
@@ -24,6 +24,7 @@ import { IpcHandlerMessages } from '../../common/ipc-messages';
 import { ipcRenderer } from '../lib/electron-bridge';
 import { useVoiceEngine } from '../voice/useVoiceController';
 import { getPlayerGridLayout, playerAvatarChrome, playerGridGap, playerGroupHeaderHeight } from './playerGridLayout';
+import { useStreamKit } from '../lib/useStreamKit';
 
 export interface VoiceProps {
 	t: (key: string) => string;
@@ -164,6 +165,13 @@ const VoiceView: React.FC<VoiceProps> = function ({ t, error: initialError }: Vo
 	const [settings, setSetting] = useContext(SettingsContext);
 	const { voice, controller } = useVoiceEngine();
 	const gameState = controller.getEffectiveGameState(rawGameState);
+	const obsStreamKit = useStreamKit(
+		settings,
+		settings.obsOverlay && settings.obsDiscordEnabled ? (gameState?.players ?? null) : null
+	);
+	useEffect(() => {
+		controller.obsDiscord.setSnapshot(obsStreamKit);
+	}, [controller, obsStreamKit]);
 
 	const myPlayer = useMemo(() => gameState?.players?.find((player) => player.isLocal), [gameState?.players]);
 	const vadHidden = (myPlayer?.shiftedColor ?? -1) !== -1 && gameState?.gameState !== GameState.DISCUSSION;
