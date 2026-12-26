@@ -4,13 +4,14 @@ import {
 	DialogButton,
 	DropdownItem,
 	Focusable,
+	GamepadButton,
 	PanelSection,
 	PanelSectionRow,
 	SliderField,
 	TextField,
 	ToggleField,
 } from '@decky/ui';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { defaultVoiceServerUrl, normalizeVoiceServerUrl } from '../../src/common/voiceServerUrl';
 import AppUpdate from './AppUpdate';
 import SpeechDictionary from './SpeechDictionary';
@@ -32,6 +33,7 @@ type State = {
 	muted: boolean;
 	deafened: boolean;
 	connected: boolean;
+	radioAvailable?: boolean;
 	masterVolume: number;
 	overlayPosition: string;
 	compactOverlay: boolean;
@@ -51,7 +53,7 @@ type Control =
 	| [action: 'player-volume', id: number, volume: number]
 	| [action: 'player-mute', id: number, muted: boolean]
 	| [action: 'position' | 'server', value: string]
-	| [action: 'compact' | 'lobby-voice-effect' | 'shared-speech', value: boolean];
+	| [action: 'compact' | 'lobby-voice-effect' | 'shared-speech' | 'impostor-radio', value: boolean];
 
 const controls = callable<Control, { ok: boolean; state?: State } | null>('controls');
 
@@ -66,6 +68,7 @@ function Content() {
 	const [actionError, setActionError] = useState('');
 	const [customServer, setCustomServer] = useState('');
 	const [savingServer, setSavingServer] = useState(false);
+	const [radioHeld, setRadioHeld] = useState(false);
 	const visible = useQuickAccessVisible();
 	const revision = useRef(0);
 	const settledRevision = useRef(0);
@@ -91,7 +94,7 @@ function Content() {
 		};
 	}, [visible]);
 
-	async function act(...command: Control): Promise<boolean> {
+	const act = useCallback(async (...command: Control): Promise<boolean> => {
 		const request = ++revision.current;
 		setActionError('');
 		const next = pendingAction.current.then(() => controls(...command)).catch(() => null);
@@ -103,7 +106,27 @@ function Content() {
 			if (!result?.ok) setActionError('操作できませんでした');
 		}
 		return !!result?.ok;
-	}
+	}, []);
+
+	useEffect(() => {
+		if (!visible) setRadioHeld(false);
+		if (!visible || !radioHeld) return;
+
+		let stopped = false;
+		let timeout: ReturnType<typeof setTimeout>;
+		async function renew() {
+			const accepted = await act('impostor-radio', true);
+			if (stopped) return;
+			if (accepted) timeout = setTimeout(renew, 350);
+			else setRadioHeld(false);
+		}
+		void renew();
+		return () => {
+			stopped = true;
+			clearTimeout(timeout);
+			void act('impostor-radio', false);
+		};
+	}, [act, visible, radioHeld]);
 
 	const customServerUrl = normalizeVoiceServerUrl(customServer);
 	async function saveCustomServer() {
@@ -143,6 +166,29 @@ function Content() {
 					{muted ? 'ミュート解除' : 'ミュート'}
 				</ButtonItem>
 			</PanelSectionRow>
+			{(state?.radioAvailable || radioHeld) && (
+				<PanelSectionRow>
+					<div onPointerLeave={() => setRadioHeld(false)}>
+						<DialogButton
+							onOKActionDescription="押して話す"
+							onButtonDown={(event) => {
+								if (event.detail.button === GamepadButton.OK) setRadioHeld(true);
+							}}
+							onButtonUp={(event) => {
+								if (event.detail.button === GamepadButton.OK) setRadioHeld(false);
+							}}
+							onGamepadBlur={() => setRadioHeld(false)}
+							onPointerDown={(event) => {
+								if (event.button === 0) setRadioHeld(true);
+							}}
+							onPointerUp={() => setRadioHeld(false)}
+							onPointerCancel={() => setRadioHeld(false)}
+						>
+							{radioHeld ? 'インポスターラジオ送信中' : 'インポスターラジオ（長押し）'}
+						</DialogButton>
+					</div>
+				</PanelSectionRow>
+			)}
 			<PanelSectionRow>
 				<ButtonItem layout="below" disabled={!state?.players} onClick={() => setPlayersOpen((open) => !open)}>
 					{playersOpen ? 'プレイヤー別音量を閉じる' : 'プレイヤー別音量'}

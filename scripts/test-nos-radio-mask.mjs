@@ -39,6 +39,7 @@ const names = [
 	'setImpostorRadio',
 	'stopAllRadio',
 	'applyImpostorRadio',
+	'updateRadioRecipients',
 	'sendRadioStatus',
 	'canNosJackalRadioReach',
 	'canNosImpostorRadioReach',
@@ -76,6 +77,7 @@ controller.heldNosRadio = new policy.HeldNosRadio();
 let localRadioPending = false;
 controller.audio = { setLocalRadioPending: (pending) => (localRadioPending = pending) };
 controller.nosRadioKinds = {};
+controller.nosPseudocideReports = {};
 controller.activeLobbySettings = { ...defaultLobbySettings, impostorRadioEnabled: true, jackalRadioEnabled: true };
 const local = { id: 2, clientId: 20, isLocal: true, isImpostor: false, isDead: false, x: 0, y: 0 };
 const remote = { id: 5, clientId: 50, isLocal: false, isImpostor: true, isDead: false, x: 50, y: 0 };
@@ -115,7 +117,11 @@ delete controller.snapshot.nosRadiosByPlayer[5];
 assert.equal(controller.canUseRadio(state, remote), false, 'missing channel report cannot grant transmission');
 assert.equal(controller.areRadioPartners(state, local, remote), false, 'missing sender report cannot grant reception');
 controller.host = { parsedHostId: 20 };
-controller.connection = { getClient: () => ({ clientId: remote.clientId }) };
+let radioRecipients;
+controller.connection = {
+	getClient: () => ({ clientId: remote.clientId }),
+	setRadioRecipients: (recipients) => (radioRecipients = recipients),
+};
 controller.radioStatusVersions = {};
 controller.impostorRadioPressed = false;
 controller.patch = (update) => {
@@ -206,6 +212,7 @@ state.nosRadios = radios(1 << 5);
 controller.cleanupImpostorRadio(state, local);
 assert.equal(controller.impostorRadioPressed, true, 'transmission resumes when RadioData returns');
 assert.equal(localRadioPending, false);
+assert.deepEqual([...radioRecipients], [remote.clientId], 'recovered radio restores the selected recipients');
 controller.setImpostorRadio(false, 0);
 state.nosRadios = undefined;
 controller.setImpostorRadio(true, 0);

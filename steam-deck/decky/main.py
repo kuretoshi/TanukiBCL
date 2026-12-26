@@ -135,7 +135,7 @@ class Plugin:
             request = f"{action} {value}"
         elif action == "position" and value in ("left", "right", "top", "bottom_left", "left1", "right1", "hidden"):
             request = f"position {value}"
-        elif action in ("compact", "lobby-voice-effect", "shared-speech") and type(value) is bool:
+        elif action in ("compact", "lobby-voice-effect", "shared-speech", "impostor-radio") and type(value) is bool:
             request = f"{action} {str(value).lower()}"
         elif action == "server" and isinstance(value, str) and 0 < len(value) <= 512 and value.split() == [value]:
             request = f"server {value}"

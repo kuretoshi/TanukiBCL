@@ -12,7 +12,12 @@ const { version } = JSON.parse(packageText);
 const releaseText = await readFile(new URL('steam-deck/release.json', root), 'utf8');
 const release = JSON.parse(releaseText);
 const app = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
-if (release.version !== version || version !== app.version || !Number.isSafeInteger(release.revision) || release.revision < 1) {
+if (
+	release.version !== version ||
+	version !== app.version ||
+	!Number.isSafeInteger(release.revision) ||
+	release.revision < 1
+) {
 	throw new Error('Decky, the app, and Steam Deck release metadata must use the same version.');
 }
 
@@ -20,7 +25,7 @@ if (release.version !== version || version !== app.version || !Number.isSafeInte
 const deckyModules = {
 	'@decky/manifest': `export default ${JSON.stringify(manifest)}`,
 	'@decky/ui':
-		'export const { ButtonItem, DialogButton, DropdownItem, Focusable, PanelSection, PanelSectionRow, SliderField, TextField, ToggleField } = DFL',
+		'export const { ButtonItem, DialogButton, DropdownItem, Focusable, PanelSection, PanelSectionRow, SliderField, TextField, ToggleField } = DFL; export const GamepadButton = DFL.GamepadButton ?? { OK: 1 }',
 	react: 'export const { useCallback, useEffect, useRef, useState } = SP_REACT',
 	'react/jsx-runtime': 'export const { jsx, jsxs, Fragment } = SP_JSX',
 };

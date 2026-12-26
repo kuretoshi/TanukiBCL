@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { mock } from 'node:test';
 import { build } from 'esbuild';
 import { join } from 'node:path';
+import { createSteamDeckRadioHold } from '../src/main/steamDeckRadio.ts';
 import { normalizeVoiceServerUrl } from '../src/common/voiceServerUrl.ts';
 import { getSteamDeckCommand, getSteamDeckModLaunch, launchSteamDeckGame } from '../src/main/steamDeck.ts';
 import {
@@ -168,3 +170,29 @@ assert.equal(tracker.update(42, 'round-1', read, true), undefined);
 assert.equal(attempts, 1, 'Start snapshot discovery as soon as the add-on connects in a match');
 await new Promise(setImmediate);
 console.log('PASS NoS snapshot discovery waits for the Proton add-on and starts when it connects');
+
+const radioMessages = [];
+const radio = createSteamDeckRadioHold((pressed, pending) => radioMessages.push([pressed, pending]));
+mock.timers.enable({ apis: ['setTimeout'] });
+try {
+	radio.release();
+	assert.deepEqual(radioMessages, [], 'releasing an inactive radio leaves ordinary audio alone');
+	radio.hold();
+	mock.timers.tick(750);
+	radio.hold();
+	mock.timers.tick(750);
+	assert.deepEqual(radioMessages, [[true, false]], 'renewal preserves the radio without duplicate key presses');
+	mock.timers.tick(450);
+	assert.deepEqual(radioMessages.at(-1), [false, true], 'a missing release leaves ordinary meeting audio muted');
+	radio.release();
+	assert.deepEqual(radioMessages.at(-1), [false, false], 'a release restores ordinary meeting audio');
+	radio.hold();
+	mock.timers.tick(100);
+	radio.release();
+	assert.deepEqual(radioMessages.at(-1), [false, false]);
+	mock.timers.tick(1_200);
+	assert.equal(radioMessages.length, 5, 'a released radio cannot time out later');
+} finally {
+	mock.timers.reset();
+}
+console.log('PASS Steam Deck radio keeps its route while held and fails closed if the input disappears');
