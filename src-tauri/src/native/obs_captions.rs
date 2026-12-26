@@ -159,12 +159,12 @@ impl Captions {
                 let mut keys: Vec<_> = state
                     .audio
                     .iter()
-                    .map(|(id, (capture, _, _))| (id.clone(), capture.ended(now)))
+                    .map(|(id, (capture, _, _))| (id.clone(), capture.caption_ended(now)))
                     .collect();
                 keys.sort_by_key(|(_, ended)| !*ended);
                 keys.into_iter().find_map(|(key, _)| {
                     let (capture, speaker, generation) = state.audio.get_mut(&key)?;
-                    Some((key, speaker.clone(), *generation, capture.take(now)?))
+                    Some((key, speaker.clone(), *generation, capture.take_caption(now)?))
                 })
             };
             let Some((id, speaker, generation, wav)) = job else {
@@ -303,7 +303,8 @@ impl Captions {
             .filter(|line| line.until > Instant::now())
             .collect();
         lines.sort_by_key(|line| line.until);
-        let skip = lines.len().saturating_sub(3);
+        let max_speakers = options["obsCaptionMaxSpeakers"].as_f64().unwrap_or(3.0).round().clamp(1.0, 20.0) as usize;
+        let skip = lines.len().saturating_sub(max_speakers);
         let lines: Vec<_> = lines.into_iter().skip(skip).map(|line| json!({
             "name": if options["obsCaptionShowNames"] != false { &line.speaker.name } else { "" },
             "text": line.text,
@@ -401,4 +402,30 @@ pub fn fonts() -> Vec<String> {
         }
     }
     result.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn caption_speaker_limit_changes_without_losing_active_lines() {
+        let captions = Captions::default();
+        let now = Instant::now();
+        for i in 0..5 {
+            captions.state.lock().unwrap().lines.insert(i.to_string(), Line {
+                speaker: Speaker { name: i.to_string(), color: None },
+                text: i.to_string(),
+                until: now + Duration::from_secs(60 + i),
+            });
+        }
+        assert_eq!(captions.frame()["lines"].as_array().unwrap().len(), 3);
+        for (limit, count) in [(1, 1), (4, 4), (20, 5), (0, 1)] {
+            captions.state.lock().unwrap().settings = json!({"obsCaptionMaxSpeakers":limit});
+            let frame = captions.frame();
+            let lines = frame["lines"].as_array().unwrap();
+            assert_eq!(lines.len(), count);
+            assert_eq!(lines.last().unwrap()["text"], "4");
+        }
+    }
 }

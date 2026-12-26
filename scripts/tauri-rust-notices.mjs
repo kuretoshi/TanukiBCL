@@ -11,6 +11,7 @@ export async function writeRustNotices(root, destination) {
 		)
 	);
 	const notices = ['Rust dependency notices for the Tauri beta. Includes platform and build dependencies.\n'];
+	notices.push(await readFile(join(root, 'resources/speech-ja/NOTICE.txt'), 'utf8'));
 	notices.push(await readFile(join(root, 'src-tauri/licenses/path-intersection.txt'), 'utf8'));
 	for (const file of ['unity-sprite-LICENSE', 'unity-sprite-LICENSE-APACHE', 'unity-sprite-NOTICE']) {
 		notices.push(`\n--- ${file} ---\n${await readFile(join(root, 'src-tauri/licenses', file), 'utf8')}\n`);

@@ -27,6 +27,26 @@ impl LiveAudio {
             while self.chunks.front().is_some_and(|(t, _)| *t <= end.saturating_sub(300)) { self.chunks.pop_front(); }
         }
     }
+    pub fn caption_ended(&self, now: u64) -> bool {
+        let duration = now.saturating_sub(self.started);
+        let quiet = now.saturating_sub(self.voiced);
+        self.started > 0 && duration >= 150 && (quiet >= 360 || duration >= 7500 || (duration >= 3500 && quiet >= 120))
+    }
+    pub fn take_caption(&mut self, now: u64) -> Option<Vec<u8>> {
+        let ended = self.caption_ended(now);
+        if self.started == 0 || (!ended && (!self.dirty || now.saturating_sub(self.started.max(self.submitted)) < 1150)) {
+            return None;
+        }
+        if !self.dirty {
+            *self = Self::default();
+            return None;
+        }
+        let pcm: Vec<i16> = self.chunks.iter().flat_map(|(_, s)| s.iter().copied()).collect();
+        self.submitted = now;
+        self.dirty = false;
+        if ended { *self = Self::default(); }
+        crate::native::speech_audio::wav(&pcm)
+    }
     pub fn ended(&self, now: u64) -> bool {
         self.started > 0 && self.dirty && now.saturating_sub(self.started) >= 150 && now.saturating_sub(self.voiced) >= 350
     }
@@ -44,6 +64,16 @@ impl LiveAudio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn captions_end_at_a_pause_and_keep_role_timing_separate() {
+        let mut a = LiveAudio::default();
+        for i in 0..36 { a.append(&[1000; 1600], 1000+i*100); }
+        assert!(!a.caption_ended(4719));
+        assert!(a.caption_ended(4720));
+        assert!(!a.ended(4720));
+        assert_eq!(a.take_caption(4720).unwrap().len(), 44 + 36*3200);
+        assert!(a.take_caption(5000).is_none());
+    }
     #[test]
     fn utterances_overlap_flush_once_and_remain_bounded() {
         let mut a = LiveAudio::default();

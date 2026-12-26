@@ -61,6 +61,7 @@ export interface ISettings {
 	obsSecret: string | undefined;
 	obsCaptions: boolean;
 	obsCaptionPeers: boolean;
+	obsCaptionMaxSpeakers: number;
 	obsCaptionShowNames: boolean;
 	obsCaptionPlayerColors: boolean;
 	obsCaptionTextColor: string;

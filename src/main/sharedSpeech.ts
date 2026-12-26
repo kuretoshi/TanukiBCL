@@ -1,5 +1,7 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { japaneseSpeechRoot } from './japaneseSpeech';
+import { spawnSpeech } from './speechProcess';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { encodeCaptionWav } from '../common/ObsCaptionAudio';
@@ -54,6 +56,8 @@ export class SharedSpeechWorker {
 	private keepReady = false;
 	private sequence = 0;
 	private retryAt = 0;
+	private useBase = false;
+	private adapted = false;
 	failed = false;
 
 	constructor(private readonly root: string) {}
@@ -61,7 +65,7 @@ export class SharedSpeechWorker {
 	prepare(): void {
 		this.keepReady = true;
 		clearTimeout(this.idle);
-		if (this.child || Date.now() < this.retryAt) return;
+		if (this.child || this.warming || Date.now() < this.retryAt) return;
 		// A short test tone with VAD disabled makes the lazy worker load SenseVoice before speech arrives.
 		const tone = new Int16Array(1600);
 		for (let i = 0; i < tone.length; i++) tone[i] = i % 80 < 40 ? 512 : -512;
@@ -72,8 +76,10 @@ export class SharedSpeechWorker {
 		});
 	}
 
-	private start(): ChildProcessWithoutNullStreams {
-		const child = spawn(join(this.root, workerName), [this.root], { windowsHide: true, stdio: 'pipe' });
+	private generation = 0;
+	private start(model: string): ChildProcessWithoutNullStreams {
+		this.adapted = model !== this.root;
+		const child = spawnSpeech(this.root, model);
 		this.child = child;
 		child.stderr.resume();
 		child.on('error', () => this.fail(child));
@@ -111,6 +117,11 @@ export class SharedSpeechWorker {
 	private fail(child: ChildProcessWithoutNullStreams): void {
 		if (child !== this.child) return;
 		this.stop();
+		if (this.adapted) {
+			// Fall back on the next utterance if the local runtime cannot load the graph.
+			this.useBase = true;
+			return;
+		}
 		this.failed = true;
 		this.retryAt = Date.now() + 5000;
 	}
@@ -130,17 +141,20 @@ export class SharedSpeechWorker {
 		)
 			return;
 		if (this.warming) {
-			const child = this.child;
+			const generation = this.generation;
 			await this.warming;
-			if (this.child !== child) return;
+			if (generation !== this.generation) return;
 		}
 		if (this.pending || Date.now() < this.retryAt) return;
 		return this.request(bytes, true);
 	}
 
-	private request(bytes: Buffer, vad: boolean): Promise<string | undefined> {
+	private async request(bytes: Buffer, vad: boolean): Promise<string | undefined> {
 		clearTimeout(this.idle);
-		const child = this.child ?? this.start();
+		const generation = this.generation;
+		const model = this.child || this.useBase ? this.root : await japaneseSpeechRoot(this.root);
+		if (this.generation !== generation || this.pending) return;
+		const child = this.child ?? this.start(model);
 		const id = String(++this.sequence);
 		return new Promise((resolve) => {
 			this.pending = { id, resolve, timer: setTimeout(() => this.fail(child), 18_000) };
@@ -151,6 +165,7 @@ export class SharedSpeechWorker {
 	}
 
 	private stop(): void {
+		this.generation++;
 		clearTimeout(this.idle);
 		this.warming = undefined;
 		const child = this.child;

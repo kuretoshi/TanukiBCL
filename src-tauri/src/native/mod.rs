@@ -1,5 +1,6 @@
 //! Experimental Rust backend. The shared React/WebRTC frontend stays unchanged.
 mod assets;
+mod japanese_speech;
 mod local_speech;
 pub(crate) mod obs_captions;
 mod live_speech;

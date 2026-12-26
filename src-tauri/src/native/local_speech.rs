@@ -34,12 +34,12 @@ impl Drop for Worker {
     }
 }
 impl Worker {
-    fn new() -> Result<Self, String> {
+    fn new(model: PathBuf) -> Result<Self, String> {
         #[cfg(windows)]
         use std::os::windows::process::CommandExt;
         let mut command = Command::new(root().join("runtime/TanukiSpeechWorker.exe"));
         command
-            .arg(root())
+            .arg(model)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -123,6 +123,7 @@ impl Worker {
 #[derive(Default)]
 pub struct LocalSpeech {
     active: AtomicBool,
+    use_base: AtomicBool,
     queued: std::sync::atomic::AtomicUsize,
     worker: Mutex<Option<Worker>>,
     error: Mutex<String>,
@@ -225,13 +226,16 @@ impl LocalSpeech {
             return Ok(None);
         }
         if worker.is_none() {
-            *worker = Some(Worker::new()?);
+            let path = if self.use_base.load(Ordering::Acquire) { root() } else { super::japanese_speech::model(root()) };
+            if !self.active.load(Ordering::Acquire) || !available() { return Ok(None); }
+            *worker = Some(Worker::new(path)?);
         }
         let result = worker
             .as_mut()
             .unwrap()
             .transcribe(wav, maximum, deadline, &self.active, text, dictionary);
         if result.is_err() {
+            if self.active.load(Ordering::Acquire) { self.use_base.store(true, Ordering::Release); }
             *worker = None;
         }
         if !self.active.load(Ordering::Acquire) {
@@ -281,6 +285,7 @@ mod tests {
         let service = LocalSpeech::default();
         service.set_active(true);
         assert!(service.status()["available"] == true);
+        assert_ne!(super::super::japanese_speech::model(root()), root());
         let preference = root().join("preferences.json");
         let old = std::fs::read(&preference).ok();
         struct Restore(PathBuf, Option<Vec<u8>>);
@@ -320,6 +325,7 @@ mod tests {
             service.transcribe(&wav, 8).unwrap().as_deref(),
             Some("インポスター")
         );
+        assert!(service.transcribe_caption(&wav).unwrap().is_some_and(|text| !text.is_empty()));
         let process_id=service.worker.lock().unwrap().as_ref().unwrap().child.id();
         for (file,job) in [
             ("Microsoft_Haruka_Desktop-6.wav", json!({"kind":"hero","words":["変身"]})),

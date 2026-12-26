@@ -51,6 +51,7 @@
     "obsOverlay": false,
     "obsCaptions": false,
     "obsCaptionPeers": true,
+    "obsCaptionMaxSpeakers": 3,
     "obsCaptionShowNames": true,
     "obsCaptionPlayerColors": true,
     "obsCaptionTextColor": "#202020",

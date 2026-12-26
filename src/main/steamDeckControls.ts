@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { WebContents } from 'electron';
 import { GameState, type AmongUsState, type Player } from '../common/AmongUsState';
+import { isPlayerImpostor } from '../common/Impostor';
+import { NOS_IMPOSTOR_RADIO_KIND } from '../common/nosRadio';
 import type { ILobbySettings, ISettings, SocketConfig } from '../common/ISettings';
 import { IpcMessages, IpcRendererMessages } from '../common/ipc-messages';
 import { defaultVoiceServerUrl, normalizeVoiceServerUrl } from '../common/voiceServerUrl';
@@ -10,6 +12,7 @@ import settingsStore, { currentSettings, setSetting, setVoiceServer } from './se
 import type { SpeechDictionaryContext } from './localSpeechSettings';
 import { localSpeechStatus, setLocalSpeech } from './localStoneSpeech';
 import { startSteamDeckControlSocket } from './steamDeckControlSocket';
+import { createSteamDeckRadioHold } from './steamDeckRadio';
 
 const overlayPositions = new Set(['left', 'right', 'top', 'bottom_left', 'left1', 'right1', 'hidden']);
 let controlsWindowId: string | undefined;
@@ -43,6 +46,27 @@ export function startSteamDeckControls(contents: WebContents, readGame: () => Sp
 	let voice = emptyVoice;
 	let xid: string | undefined;
 	let ready = false;
+	const radio = createSteamDeckRadioHold((pressed, pending) => {
+		if (contents.isDestroyed()) return;
+		// On a lost release, mute before reopening the normal meeting channel.
+		if (pending) contents.send(IpcRendererMessages.RADIO_PENDING, true);
+		contents.send(IpcRendererMessages.IMPOSTOR_RADIO, pressed);
+		if (!pending) contents.send(IpcRendererMessages.RADIO_PENDING, false);
+	});
+
+	function localRadioPlayer(game: AmongUsState | undefined): Player | undefined {
+		if (!voice.ready || !voice.connected || contents.isDestroyed()) return;
+		if (game?.gameState !== GameState.TASKS && game?.gameState !== GameState.DISCUSSION) return;
+		return game.players?.find((player) => player.isLocal && !player.isDead && !player.disconnected && !player.bugged);
+	}
+
+	function radioAvailable(game: AmongUsState | undefined): boolean {
+		const local = localRadioPlayer(game);
+		if (!local) return false;
+		return game.mod === 'NoS'
+			? (game.nosRadios?.some((channel) => channel.kind === NOS_IMPOSTOR_RADIO_KIND) ?? false)
+			: isPlayerImpostor(game.mod, local);
+	}
 
 	function otherPlayers(): Player[] {
 		const { state: game } = readGame();
@@ -80,6 +104,7 @@ export function startSteamDeckControls(contents: WebContents, readGame: () => Sp
 		});
 		return {
 			...voice,
+			radioAvailable: radioAvailable(game),
 			masterVolume,
 			overlayPosition,
 			compactOverlay,
@@ -102,6 +127,19 @@ export function startSteamDeckControls(contents: WebContents, readGame: () => Sp
 		const [action, value, extra] = line.split(' ');
 		if (extra !== undefined) return false;
 		switch (action) {
+			case 'impostor-radio': {
+				if (value === 'false') {
+					radio.release();
+					return true;
+				}
+				const { state: game } = readGame();
+				const local = localRadioPlayer(game);
+				if (value !== 'true' || !local) return false;
+				// NoS can briefly lose RadioData at phase changes. The renderer mutes the held key until it returns.
+				if (game.mod !== 'NoS' && !isPlayerImpostor(game.mod, local)) return false;
+				radio.hold();
+				return true;
+			}
 			case 'refresh':
 			case 'mute':
 				if (value !== undefined || !voice.ready || contents.isDestroyed()) return false;
@@ -183,6 +221,7 @@ export function startSteamDeckControls(contents: WebContents, readGame: () => Sp
 		publish();
 	};
 	const resetVoice = () => {
+		radio.release();
 		voice = emptyVoice;
 		publish();
 	};
@@ -190,6 +229,7 @@ export function startSteamDeckControls(contents: WebContents, readGame: () => Sp
 	contents.on('did-start-loading', resetVoice);
 	contents.on('render-process-gone', resetVoice);
 	contents.once('destroyed', () => {
+		radio.release();
 		closeSocket();
 		controls.kill();
 		unsubscribeSettings();

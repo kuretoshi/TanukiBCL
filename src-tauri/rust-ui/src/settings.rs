@@ -929,6 +929,7 @@ fn caption_settings(s: &State) -> String {
             e(options["obsCaptionFontFamily"].as_str().unwrap_or("")))));
     for (key, title, input, min, max) in [
         ("obsCaptionTextColor", label("字幕の文字色", "Text color"), "color", 0, 0),
+        ("obsCaptionMaxSpeakers", label("字幕の同時表示人数", "Maximum speakers shown at once"), "number", 1, 20),
         ("obsCaptionFontSize", label("文字サイズ（0で自動）", "Font size (0 for auto)"), "number", 0, 160),
         ("obsCaptionOutlineCount", label("縁取りの数", "Outline count"), "number", 1, 3),
         ("obsCaptionInner", label("内側の縁取り色", "Inner outline color"), "color", 0, 0),
