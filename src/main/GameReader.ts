@@ -35,9 +35,9 @@ import Store from 'electron-store';
 import { ISettings } from '../common/ISettings';
 import { getVariantStoreName, isLiteRuntime } from '../common/appVariant';
 import { getAppArgs } from './args';
-import { getSteamDeckCommand } from './steamDeck';
+import { getSteamDeckCommand, getSteamDeckModLaunch } from './steamDeck';
 import { findLinuxGameAssembly, findLinuxGamePattern, isLinuxProcessDescendant, readLinuxGameCode } from './linuxGame';
-import { readSnrRoles } from './snrRoleReader';
+import { readProtonSnrCosmetics, readSnrRoles } from './snrRoleReader';
 import { SnrLiveTracker } from './snrLiveTracker';
 import { SnrPushTracker } from './snrPushTracker';
 import { formatSnrRole } from '../common/SnrRole';
@@ -84,7 +84,8 @@ const targetProcessIndex = Math.max(
 	0,
 	Number(process.env.BETTERCREWLINK_TARGET_INDEX || args['target-index'] || args.targetIndex || 0)
 );
-const steamDeckMode = getSteamDeckCommand() !== undefined;
+const steamDeckCommand = getSteamDeckCommand();
+const steamDeckMode = steamDeckCommand !== undefined;
 
 interface ValueType<T> {
 	read(buffer: BufferSource, offset: number): T;
@@ -136,6 +137,7 @@ export default class GameReader {
 	loadedMods: string[] = [];
 	nosAddonIds: string[] = [];
 	private nextModCheck = 0;
+	private deckMod?: ReturnType<typeof getSteamDeckModLaunch>;
 	private linuxGameCode: ReturnType<typeof readLinuxGameCode> = [];
 	broadcastVersion = -1;
 	offsetsVersion = -1;
@@ -146,7 +148,9 @@ export default class GameReader {
 	initPatternDebug = '';
 	debugBaselines: Record<string, Record<number, number>> = {};
 	nativeReadFailureCount = 0;
-	private snrRoles = new SnrLiveTracker((pid) => readSnrRoles(pid, this.is_64bit));
+	private snrRoles = new SnrLiveTracker((pid) =>
+		this.is_linux ? readProtonSnrCosmetics(pid) : readSnrRoles(pid, this.is_64bit)
+	);
 	private snrPush = new SnrPushTracker();
 	private snrVoiceOrigins = new Map<number, { x: number; y: number }>();
 	nosContents = new NosContentsTracker();
@@ -178,7 +182,11 @@ export default class GameReader {
 				this.gameAssembly = findLinuxGameAssembly(this.pid, fs.readFileSync(`/proc/${this.pid}/maps`, 'utf8'));
 				if (!this.gameAssembly) return '';
 				this.amongUs = openProcess(this.pid);
-				this.gamePath = path.join(path.dirname(this.gameAssembly.szExePath), processOpen.szExeFile);
+				// A shared GameAssembly.dll can resolve to the vanilla copy under Proton.
+				// Cosmetics and addons belong to the executable selected by the launcher.
+				this.deckMod = steamDeckCommand && getSteamDeckModLaunch(steamDeckCommand.slice(1));
+				this.gamePath =
+					this.deckMod?.game ?? path.join(path.dirname(this.gameAssembly.szExePath), processOpen.szExeFile);
 				const { handle } = this.amongUs;
 				const { modBaseAddr } = this.gameAssembly;
 				this.linuxGameCode = readLinuxGameCode((rva, size) => readBuffer(handle, modBaseAddr + rva, size));
@@ -269,6 +277,9 @@ export default class GameReader {
 			return mod;
 		};
 		this.loadedMods = this.readPluginFiles(filePath);
+		if (this.deckMod?.game === filePath) {
+			return finishDetection(modList.find((mod) => mod.id === this.deckMod!.modId)!);
+		}
 		// SNRランチャーやNebulaは通常のpluginsフォルダ外からMODを読み込む。
 		// 接続対象のPIDに実際にロードされたDLLを優先する。
 		if (this.pid > 0 && !this.is_linux) {
@@ -509,8 +520,9 @@ export default class GameReader {
 			const snrActive = state === GameState.TASKS || state === GameState.DISCUSSION;
 			if (snrActive && !this.snrInGame) this.snrRound++;
 			this.snrInGame = snrActive;
-			if (this.loadedMod.id === 'SUPER_NEW_ROLES' && !this.is_linux) {
-				const falling = state === GameState.TASKS ? this.snrPush.update(this.pid, this.is_64bit) : [];
+			const deckCosmetics = steamDeckMode && this.is_64bit && this.cosmeticsEnabled;
+			if (this.loadedMod.id === 'SUPER_NEW_ROLES' && (!this.is_linux || deckCosmetics)) {
+				const falling = !this.is_linux && state === GameState.TASKS ? this.snrPush.update(this.pid, this.is_64bit) : [];
 				if (state !== GameState.TASKS) this.snrPush.reset();
 				if (state !== GameState.TASKS) this.snrVoiceOrigins.clear();
 				const readSnr = snrActive || (state === GameState.LOBBY && this.cosmeticsEnabled);
@@ -521,13 +533,15 @@ export default class GameReader {
 						)
 					: new Map();
 				for (const player of players) {
-					this.applySnrPushState(player, falling);
-					player.snrRole = player.disconnected || !snrActive ? undefined : roles.get(player.id);
+					if (!this.is_linux) {
+						this.applySnrPushState(player, falling);
+						player.snrRole = player.disconnected || !snrActive ? undefined : roles.get(player.id);
+						player.roleName = player.snrRole ? formatSnrRole(player.snrRole) : 'SNR役職未取得';
+					}
 					Object.assign(
 						player,
 						this.snrRoles.cosmetics(player, (address, size) => readBuffer(this.amongUs!.handle, address, size))
 					);
-					player.roleName = player.snrRole ? formatSnrRole(player.snrRole) : 'SNR役職未取得';
 				}
 			} else {
 				this.snrRoles.reset();
@@ -901,10 +915,10 @@ export default class GameReader {
 		player.nosPlayer = published;
 		player.nosCosmetics = !this.cosmeticsEnabled
 			? undefined
-			: state === GameState.LOBBY
+			: state === GameState.LOBBY || (this.is_linux && !published)
 				? this.nosContents.lobbyCosmetics(
 						player,
-						player.nosLobbyColor ?? this.playercolors[player.appearanceColorId]?.[0]
+						player.nosLobbyColor ?? player.nosAppearanceColor ?? this.playercolors[player.appearanceColorId]?.[0]
 					)
 				: this.nosContents.cosmetics(published);
 		// Vanilla's substitute role is not an authoritative NoS team.

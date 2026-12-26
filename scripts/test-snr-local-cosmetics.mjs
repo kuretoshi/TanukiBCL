@@ -86,6 +86,12 @@ try {
 		);
 	}
 	assert.equal(findSnrCosmeticFile(join(temp, 'Among Us.exe'), 'Modded_missing_test', 'hat-front'), undefined);
+	const deck = join(temp, 'AmongUs SNR');
+	const modFolder = join(deck, 'supernewrolesnext', 'customcosmetics', 'Cosmic Pack');
+	await mkdir(modFolder, { recursive: true });
+	await writeFile(join(modFolder, 'Fox_FRONT.PNG'), 'deck');
+	const deckFile = findSnrCosmeticFile(join(deck, 'Among Us.exe'), 'Modded_cosmic pack_fox', 'hat-front');
+	assert.equal(deckFile?.toLowerCase(), join(modFolder, 'Fox_FRONT.PNG').toLowerCase());
 	assert.equal(findSnrCosmeticFile(join(temp, 'Among Us.exe'), 'hat_None', 'hat-front'), undefined);
 	const game = process.argv[process.argv.indexOf('--game') + 1];
 	if (process.argv.includes('--game')) {

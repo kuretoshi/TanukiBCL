@@ -25,6 +25,7 @@ for (const [profile, folder] of [
 	['snr', 'AmongUs SNR'],
 ]) {
 	const mod = getSteamDeckModLaunch([...gameArgs, `--tanukibcl-deck-mod=${profile}`], '/test/deck');
+	assert.equal(mod.modId, profile === 'nos' ? 'NoS' : 'SUPER_NEW_ROLES');
 	assert.equal(mod.gameDirectory, join('/test/deck', 'Applications', folder));
 	assert.deepEqual(mod.launchArgs, [gameArgs[0], gameArgs[1], join(mod.gameDirectory, 'Among Us.exe'), '-foo']);
 }

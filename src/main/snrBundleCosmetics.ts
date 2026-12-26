@@ -8,6 +8,7 @@ import { PNG } from 'pngjs';
 import type { Sprite } from 'unity-asset-reader';
 import type { SnrCosmeticPart } from './snrCosmetics';
 import { restoreSnrSpriteCanvas } from './snrSpriteCanvas';
+import { cosmeticPath } from './cosmeticPaths';
 
 type BundleEnvironment = ReturnType<typeof loadPath>;
 type BundleImage = { paths: string[]; adaptive: boolean; scale?: boolean };
@@ -17,10 +18,14 @@ let cachedBundle: BundleIndex | undefined;
 let releaseTimer: ReturnType<typeof setTimeout> | undefined;
 
 function bundleFiles(gameExecutable: string): string[] {
-	const root = join(dirname(gameExecutable), 'SuperNewRolesNext', 'CustomCosmetics');
-	if (!existsSync(root)) return [];
+	const root = cosmeticPath(dirname(gameExecutable), 'SuperNewRolesNext', 'CustomCosmetics');
+	if (!root) return [];
 	const files: { path: string; changed: number }[] = [];
 	for (const folder of readdirSync(root, { withFileTypes: true })) {
+		if (folder.isFile() && folder.name.toLowerCase().endsWith('.bundle')) {
+			const path = join(root, folder.name);
+			files.push({ path, changed: statSync(path).mtimeMs });
+		}
 		if (!folder.isDirectory() || !folder.name.toLowerCase().endsWith('.bundle')) continue;
 		const directory = join(root, folder.name);
 		for (const entry of readdirSync(directory, { withFileTypes: true })) {

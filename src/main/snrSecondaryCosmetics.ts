@@ -34,6 +34,22 @@ export function isSnrSecondaryLayout(value: unknown, pid: number): value is SnrS
 	);
 }
 
+/** Validate the Wine PID before associating this layer with the Linux game process. */
+export function protonCosmeticResult(result: unknown, linuxPid: number) {
+	const response = result as { status?: string; pid?: number; secondaryCosmetics?: unknown } | null;
+	const winePid = response?.pid;
+	if (
+		response?.status !== 'ok' ||
+		typeof winePid !== 'number' ||
+		!Number.isSafeInteger(winePid) ||
+		winePid <= 0 ||
+		!isSnrSecondaryLayout(response.secondaryCosmetics, winePid) ||
+		response.secondaryCosmetics.pointerSize !== 8
+	)
+		return;
+	return { status: 'ok', pid: linuxPid, secondaryCosmetics: { ...response.secondaryCosmetics, pid: linuxPid } };
+}
+
 /** Resolve a cosmetic layer from the base reader's native player, independently of roles. */
 export function readSnrSecondaryCosmetics(
 	layout: SnrSecondaryLayout,

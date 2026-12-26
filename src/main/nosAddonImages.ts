@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
+import { cosmeticPath } from './cosmeticPaths';
 
 export interface NosZipImage {
 	archive: string;
@@ -33,7 +34,7 @@ function entries(archive: string): Map<string, NosZipImage> {
 			const nameLength = directory.readUInt16LE(cursor + 28),
 				extra = directory.readUInt16LE(cursor + 30),
 				comment = directory.readUInt16LE(cursor + 32);
-			const entry = directory.toString('utf8', cursor + 46, cursor + 46 + nameLength);
+			const entry = directory.toString('utf8', cursor + 46, cursor + 46 + nameLength).replace(/\\/g, '/');
 			if (!(directory.readUInt16LE(cursor + 8) & 1) && !entry.endsWith('/') && !entry.split('/').includes('..'))
 				result.set(entry, {
 					archive,
@@ -83,18 +84,20 @@ function registerContents(
 	);
 	const root = name.slice(0, -'Contents.json'.length);
 	for (const [category, prefix] of [
-		['hats', 'noshat_'],
-		['visors', 'nosvisor_'],
+		['Hats', 'noshat_'],
+		['Visors', 'nosvisor_'],
+		['Skins', 'nosskin_'],
 	]) {
-		if (!Array.isArray(contents[category])) continue;
-		const directory = `${root}${category}/`;
+		const costumes = contents[category] ?? contents[category.toLowerCase()];
+		if (!Array.isArray(costumes)) continue;
+		const directory = `${root}${category}/`.toLowerCase();
 		// Every costume in a category shares this directory; scan it once.
 		const images = new Map(
 			[...all]
-				.filter(([name]) => name.startsWith(directory) && name.endsWith('.png'))
-				.map(([name, image]) => [name.slice(directory.length), image] as const)
+				.filter(([name]) => name.toLowerCase().startsWith(directory) && /\.png$/i.test(name))
+				.map(([name, image]) => [name.slice(directory.length).toLowerCase(), image] as const)
 		);
-		for (const costume of contents[category]) {
+		for (const costume of costumes) {
 			if (typeof costume.Author !== 'string' || typeof costume.Name !== 'string') continue;
 			result.set(`${prefix}${costume.Author}_${costume.Name}`, images);
 		}
@@ -107,11 +110,11 @@ function indexArchive(
 	result: Map<string, ReadonlyMap<string, NosZipImage>>
 ): void {
 	try {
-		const archive = fs.realpathSync(path.join(gameDirectory, 'Addons', file));
+		const archive = fs.realpathSync(file);
 		if (path.relative(gameDirectory, archive).startsWith('..')) return;
 		const all = entries(archive);
 		for (const [name, entry] of all) {
-			if (!name.endsWith('MoreCosmic/Contents.json') || entry.size > 4 * 1024 * 1024) continue;
+			if (!/(^|\/)MoreCosmic\/Contents\.json$/i.test(name) || entry.size > 4 * 1024 * 1024) continue;
 			registerContents(all, name, entry, result);
 		}
 	} catch {
@@ -121,10 +124,10 @@ function indexArchive(
 
 export function indexNosAddonImages(gameDirectory: string): Map<string, ReadonlyMap<string, NosZipImage>> {
 	const result = new Map<string, ReadonlyMap<string, NosZipImage>>();
-	const directory = path.join(gameDirectory, 'Addons');
-	if (!fs.existsSync(directory)) return result;
+	const directory = cosmeticPath(gameDirectory, 'Addons');
+	if (!directory) return result;
 	for (const file of fs.readdirSync(directory)) {
-		if (file.toLowerCase().endsWith('.zip')) indexArchive(gameDirectory, file, result);
+		if (file.toLowerCase().endsWith('.zip')) indexArchive(gameDirectory, path.join(directory, file), result);
 	}
 	return result;
 }
@@ -147,10 +150,12 @@ export function readNosAddonIds(gameDirectory: string): string[] {
 	const result = new Set<string>();
 	const seen = new Set<string>();
 	try {
-		for (const file of fs.readdirSync(path.join(root, 'Addons'))) {
+		const directory = cosmeticPath(root, 'Addons') ?? path.join(root, 'Addons');
+		for (const file of fs.readdirSync(directory)) {
 			if (!file.toLowerCase().endsWith('.zip')) continue;
-			seen.add(file);
-			for (const id of collectNosAddonIds(root, file)) result.add(id);
+			const archive = path.join(directory, file);
+			seen.add(archive);
+			for (const id of collectNosAddonIds(root, archive)) result.add(id);
 		}
 	} catch {
 		/* The addon folder is optional. */
@@ -161,7 +166,7 @@ export function readNosAddonIds(gameDirectory: string): string[] {
 
 function collectNosAddonIds(gameDirectory: string, file: string): readonly string[] {
 	try {
-		const archive = fs.realpathSync(path.join(gameDirectory, 'Addons', file));
+		const archive = fs.realpathSync(file);
 		const relative = path.relative(gameDirectory, archive);
 		if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('Addon outside game');
 		const signature = archiveSignature(archive);

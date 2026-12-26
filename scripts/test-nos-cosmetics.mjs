@@ -6,12 +6,16 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createJimp } from '@jimp/core';
 import png from '@jimp/js-png';
+import JSZip from 'jszip';
 const Jimp = createJimp({ formats: [png] });
 async function verifyInstalledCosmetics(game, NosContentsTracker) {
 	const live = new NosContentsTracker();
 	const result = live.update(game);
 	assert.equal(result.status, '読み取り成功');
-	const examples = ['noshat_R1_Drawing', 'noshat_catudon_Citrus_Orange', 'nosvisor_Dolly_Now Loading...'];
+	const addonHat = result.data.Hats.noshat_catudon_Citrus_Orange
+		? 'noshat_catudon_Citrus_Orange'
+		: 'noshat_TanukiBCL_SuperHero';
+	const examples = ['noshat_R1_Drawing', addonHat, 'nosvisor_Dolly_Now Loading...'];
 	for (const id of examples) {
 		const key = id.startsWith('noshat_') ? 'hat' : 'visor';
 		const cosmetics = live.cosmetics({ [key]: { name: id }, colorR: 0.2, colorG: 0.5, colorB: 0.8 });
@@ -27,7 +31,7 @@ async function verifyInstalledCosmetics(game, NosContentsTracker) {
 
 		await writeFile(join(resolve('.cache'), id.replace(/[^a-z0-9]/gi, '_') + '.png'), bytes);
 	}
-	console.log('PASS actual NoS 3.5.3.5: folder hat, addon ZIP hat with extra layer, animated visor first frame');
+	console.log('PASS installed NoS: folder hat, addon ZIP hat, animated visor first frame', addonHat);
 }
 
 const directory = await mkdtemp(join(tmpdir(), 'tbcl-nos-cosmetics-'));
@@ -62,6 +66,11 @@ try {
 		await Jimp.fromBitmap({ width: 300, height: 375, data: Buffer.alloc(300 * 375 * 4, 255) }).getBuffer('image/png')
 	);
 	await writeFile(join(directory, 'outside.png'), image);
+	const zip = new JSZip();
+	zip.file('MoreCosmic/Contents.json', JSON.stringify({ Hats: [{ Name: 'Suit', Author: 'Deck' }] }));
+	zip.file('MoreCosmic/hats/Parts/Suit/Main.png', image);
+	await mkdir(join(root, 'Addons'));
+	await writeFile(join(root, 'Addons', 'test.zip'), await zip.generateAsync({ type: 'nodebuffer' }));
 	const entry = {
 		ProductId: 'noshat_test',
 		RelatedRawLocalPath: cosmic,
@@ -72,6 +81,24 @@ try {
 		Version: 20261005,
 		Hats: {
 			noshat_test: entry,
+			noshat_Deck_Suit: {
+				...entry,
+				ProductId: 'noshat_Deck_Suit',
+				RelatedRawLocalPath: null,
+				Images: [{ ...entry.Images[0], Address: 'parts\\Suit\\Main.png' }],
+			},
+			noshat_deck: {
+				...entry,
+				ProductId: 'noshat_deck',
+				RelatedRawLocalPath: 'Z:\\home\\deck\\Applications\\amongus nos\\BepInEx\\MoreCosmic\\',
+				Images: [{ ...entry.Images[0], Address: 'SHEET.PNG' }],
+			},
+			noshat_traversal: {
+				...entry,
+				ProductId: 'noshat_traversal',
+				RelatedRawLocalPath: 'Z:\\home\\deck\\Applications\\amongus nos\\BepInEx\\MoreCosmic\\',
+				Images: [{ ...entry.Images[0], Address: '..\\..\\..\\outside.png' }],
+			},
 			noshat_outside: {
 				...entry,
 				RelatedRawLocalPath: directory,
@@ -97,6 +124,13 @@ try {
 			disconnected: false,
 		};
 		const lobby = tracker.lobbyCosmetics(lobbyPlayer, '#ff8000');
+		const deck = tracker.lobbyCosmetics({ ...lobbyPlayer, appearanceHatId: 'noshat_deck' }, '#ff8000');
+		const deckHat = new URL(deck.hat);
+		assert.ok(await tracker.image(deckHat.pathname.slice(1), deckHat.searchParams.get('color')));
+		const suit = tracker.lobbyCosmetics({ ...lobbyPlayer, appearanceSkinId: 'noshat_Deck_Suit' }, '#ff8000');
+		const suitUrl = new URL(suit.skin);
+		assert.ok(await tracker.image(suitUrl.pathname.slice(1), suitUrl.searchParams.get('color')));
+		assert.equal(tracker.cosmetics({ hat: { name: 'noshat_traversal' } }), undefined);
 		assert.ok(lobby.hat && lobby.visor && lobby.skin, 'Lobby outfits must load without round PlayerData');
 		assert.equal(new URL(lobby.hat).searchParams.get('color'), '1,1,1', 'Fixed-color costumes share a stable URL');
 		assert.equal(tracker.lobbyCosmetics({ ...lobbyPlayer, disconnected: true }, '#ff8000'), undefined);
