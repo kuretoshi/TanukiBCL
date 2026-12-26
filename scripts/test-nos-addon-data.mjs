@@ -141,9 +141,15 @@ for (let hero = 0; hero <= 2; hero++)
 		const result = readTanukiAddonData({ addonData: 0x544b0001, players: [{ playerId: 1, addonData: data }] });
 		const v2 = readTanukiAddonData({
 			addonData: 0x54420000 | 12345,
-			players: [{ playerId: 1, addonData: 0x544cfe00 | (data & 511) }],
+			players: [{ playerId: 1, addonData: 0x544cf600 | (data & 511) }],
 		});
-		assert.deepEqual(v2, result, 'v2 endpoint and all player flags preserve scalar states');
+		assert.deepEqual(v2, result, 'unrelated v2 flags preserve scalar states');
+		const filtered = readTanukiAddonData({
+			addonData: 0x54420000 | 12345,
+			players: [{ playerId: 1, addonData: 0x544c0800 | (data & 511) }],
+		});
+		assert.deepEqual(filtered.heroes, result.heroes.map((entry) => ({ ...entry, lowpass: true })));
+		assert.deepEqual(filtered.portable, result.portable);
 		assert.equal(result.heroes.length, hero ? 1 : 0);
 		assert.deepEqual(result.portable, half < 0 ? [] : [{ playerId: 1, extraRange: half / 2 }]);
 	}

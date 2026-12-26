@@ -112,17 +112,15 @@ pub fn jamming<'a>(state: &'a Value, id: &Value) -> Option<&'a Value> {
                 .is_some_and(|p| p.is_finite() && (0.5..=2.0).contains(&p))
     })
 }
-pub fn transformed(state: &Value, p: &Value) -> bool {
-    addon(state)
-        && state["gameState"] == 1
-        && state["nosHeroTransforms"].as_array().is_some_and(|rs| {
-            rs.iter().any(|r| {
-                r["playerId"] == p["id"]
-                    && r["kind"]
-                        .as_str()
-                        .is_some_and(|s| ["super", "evil"].contains(&s))
-            })
-        })
+pub fn hero_transform<'a>(state: &'a Value, p: &Value) -> Option<&'a Value> {
+    if state["gameState"] != 1 || !addon(state) {
+        return None;
+    }
+    state["nosHeroTransforms"].as_array()?.iter().find(|r| {
+        r["playerId"] == p["id"]
+            && r["kind"].as_str().is_some_and(|s| ["super", "evil"].contains(&s))
+            && r.get("lowpass").is_none_or(Value::is_boolean)
+    })
 }
 pub fn falling(state: &Value, p: &Value) -> bool {
     state["mod"] == "SUPER_NEW_ROLES"
@@ -247,7 +245,7 @@ pub fn tuning(
         None
     } else if charging(state, other).is_some_and(|e| e["voiceEffect"] != false) {
         Some("nosMegaphone")
-    } else if transformed(state, other) {
+    } else if hero_transform(state, other).is_some() {
         None
     } else if nos
         && rules["nosCitrusVoiceEffect"] != false

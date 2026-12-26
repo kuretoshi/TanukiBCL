@@ -1,7 +1,7 @@
-import React, { useSyncExternalStore } from 'react';
+import React from 'react';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
-import { voiceStoneRecognition } from '../voice/voiceStoneRecognition';
+import type { VoiceStoneRecognitionSnapshot } from '../voice/voiceStoneRecognition';
 
 const phaseLabels = {
 	listening: '録音中',
@@ -10,24 +10,15 @@ const phaseLabels = {
 	error: '認識失敗',
 };
 
-const VoiceStoneRecognitionPanel: React.FC = function () {
-	const snapshot = useSyncExternalStore(
-		voiceStoneRecognition.subscribe,
-		voiceStoneRecognition.getSnapshot,
-		voiceStoneRecognition.getSnapshot
-	);
-	if (!snapshot) return null;
-
+const VoiceStoneRecognitionPanel: React.FC<{ snapshot: VoiceStoneRecognitionSnapshot }> = function ({ snapshot }) {
 	return (
 		<Box
 			component="section"
 			aria-label="ボイスストーンの音声認識"
 			sx={{
-				flex: '0 1 auto',
 				boxSizing: 'border-box',
-				minHeight: 0,
-				maxHeight: 'min(154px, 24vh)',
-				margin: '8px 12px 4px',
+				maxHeight: 'min(260px, 50vh)',
+				margin: '8px 16px 4px',
 				padding: '8px 10px',
 				border: '1px solid',
 				borderColor: 'divider',
@@ -39,14 +30,15 @@ const VoiceStoneRecognitionPanel: React.FC = function () {
 			}}
 		>
 			<Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '2px 8px' }}>
-				<Typography component="h2" sx={{ margin: 0, fontSize: 12, fontWeight: 700, lineHeight: 1.4 }}>
+				<Typography component="h2" variant="subtitle2">
 					ボイスストーンの音声認識
 				</Typography>
 				<Typography
 					component="span"
 					role="status"
 					aria-live="polite"
-					sx={{ fontSize: 11, color: snapshot.phase === 'error' ? 'error.main' : 'text.secondary' }}
+					variant="caption"
+					sx={{ color: snapshot.phase === 'error' ? 'error.main' : 'text.secondary' }}
 				>
 					{phaseLabels[snapshot.phase]}
 				</Typography>
@@ -59,7 +51,7 @@ const VoiceStoneRecognitionPanel: React.FC = function () {
 						display: 'grid',
 						gridTemplateColumns: 'auto minmax(0, 1fr)',
 						gap: '2px 8px',
-						fontSize: 11,
+						fontSize: 12,
 						lineHeight: 1.5,
 						'& dt': { color: 'text.secondary' },
 						'& dd': { margin: 0, minWidth: 0, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' },

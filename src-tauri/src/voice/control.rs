@@ -34,7 +34,8 @@ pub struct Book {
     impostors: Value,
     names: Map<String, Value>,
     dead: Map<String, Value>,
-    platforms: HashMap<i64, (String, Instant)>,
+    platforms: HashMap<i64, (String, Instant, bool)>,
+    pub speech_missing: bool,
     sent: HashMap<String, (Value, Instant)>,
     host_checked: bool,
 }
@@ -160,7 +161,7 @@ impl Book {
             .retain(|id, r| r.at.elapsed() < Duration::from_secs(10) && present(*id, r.client));
         self.pseudo
             .retain(|id, r| r.at.elapsed() < Duration::from_secs(3) && present(*id, r.client));
-        self.platforms.retain(|client, (_, at)| {
+        self.platforms.retain(|client, (_, at, _)| {
             at.elapsed() < Duration::from_millis(6500)
                 && players.is_some_and(|ps| {
                     ps.iter().any(|p| {
@@ -234,8 +235,18 @@ impl Book {
                 .as_str()
                 .filter(|s| ["desktop", "web", "mobile"].contains(s))
             {
-                self.platforms
-                    .insert(client, (platform.into(), Instant::now()));
+                let me = state["clientId"].as_i64();
+                let delegated = platform == "desktop" && host > 0 && roles::addon(state)
+                    && data["version"].as_str().is_some_and(|v| !v.is_empty() && v.len() <= 64)
+                    && if me == Some(host) {
+                        data["speechHostId"].as_i64() == Some(host)
+                    } else {
+                        self.speech_missing && client == host && data["speechAccepted"]
+                            .as_array().is_some_and(|ids| ids.len() <= 255 && ids.contains(&state["clientId"]))
+                    };
+                self.platforms.insert(client, (platform.into(), Instant::now(), delegated));
+            } else {
+                self.platforms.remove(&client);
             }
             return;
         }
@@ -477,7 +488,18 @@ impl Book {
             return output;
         }
         let lobby = &state["lobbyCode"];
-        self.emit("version".into(),None,json!({"type":"app-version","lobbyCode":lobby,"version":crate::compat_version(),"platform":"desktop","tauriNativeVoice":true}),&mut output);
+        let mut version = json!({"type":"app-version","lobbyCode":lobby,"version":crate::compat_version(),"platform":"desktop","tauriNativeVoice":true});
+        if roles::addon(state) && host > 0 {
+            if me["clientId"] == host {
+                let mut accepted: Vec<_> = self.platforms.keys().copied()
+                    .filter(|&id| self.delegated(id)).collect();
+                accepted.sort_unstable();
+                version["speechAccepted"] = json!(accepted);
+            } else if self.speech_missing {
+                version["speechHostId"] = json!(host);
+            }
+        }
+        self.emit("version".into(), None, version, &mut output);
         if state["mod"] == "NoS" && matches!(state["gameState"].as_i64(), Some(1 | 2)) {
             if !state["nosRadios"].is_null() {
                 self.emit("nos-radio".into(),None,json!({"type":"nos-radio-data","lobbyCode":lobby,"playerId":me["id"],"radios":state["nosRadios"]}),&mut output);
@@ -547,11 +569,19 @@ impl Book {
             .collect();
         json!({"otherDead":self.dead,"toh4eLobby":state["mod"]=="TOH4E","tohRole":local(state).map(|p|p["tohRole"].clone()).unwrap_or(Value::Null),"tohRoleCatalog":state["tohRoleCatalog"].as_array().cloned().unwrap_or_default(),"tohGameStartNames":self.names,"nosRadiosByPlayer":reports})
     }
-    pub fn platform(&self, client: i64) -> Option<&str> {
-        self.platforms
-            .get(&client)
-            .filter(|(_, at)| at.elapsed() < Duration::from_millis(6500))
-            .map(|(p, _)| p.as_str())
+    fn delegated(&self, client: i64) -> bool {
+        self.platforms.get(&client).is_some_and(|(p, at, requested)|
+            p == "desktop" && *requested && at.elapsed() < Duration::from_millis(6500))
+    }
+    pub fn local_speech(&self, host: i64, shared_enabled: bool) -> bool {
+        shared_enabled || !self.speech_missing || !self.delegated(host)
+    }
+    pub fn remote_speech(&self, client: i64) -> bool {
+        self.delegated(client) || self.platforms.get(&client).is_some_and(|(p, at, _)|
+            matches!(p.as_str(), "web" | "mobile") && at.elapsed() < Duration::from_millis(6500))
+    }
+    pub fn retain_speech(&mut self, connected: impl Fn(i64) -> bool) {
+        self.platforms.retain(|id, _| connected(*id));
     }
 }
 
@@ -571,6 +601,39 @@ mod tests {
             .expect("version announcement");
         let base: Value = serde_json::from_str(include_str!("../../release-base.json")).unwrap();
         assert_eq!(version.value["version"], base["baseVersion"]);
+    }
+    #[test]
+    fn desktop_speech_requires_a_current_host_acknowledgement() {
+        let mut s = state("NoS");
+        s["nosAddonIds"] = json!(["tanuki.bcl.roles"]);
+        let mut book = Book::default();
+        book.sync(&s, 2);
+        book.speech_missing = true;
+        assert_eq!(book.outgoing(&s, 2, &json!({}))[0].value["speechHostId"], 2);
+        let ack = json!({"type":"app-version","lobbyCode":"RUSTVOICE","version":"3.2.81",
+            "platform":"desktop","speechAccepted":[1]});
+        book.accept(3, &ack, &s, 2);
+        assert!(book.local_speech(2, false));
+        book.accept(2, &ack, &s, 2);
+        assert!(!book.local_speech(2, false));
+        assert!(book.local_speech(2, true));
+        book.retain_speech(|_| false);
+        assert!(book.local_speech(2, false));
+        book.accept(2, &ack, &s, 2);
+        book.sync(&s, 1);
+        assert!(!book.remote_speech(2));
+        let mut ask = json!({"type":"app-version","lobbyCode":"RUSTVOICE","version":"3.2.81","platform":"desktop"});
+        book.accept(2, &ask, &s, 1);
+        assert!(!book.remote_speech(2));
+        ask["speechHostId"] = json!(1);
+        book.accept(2, &ask, &s, 1);
+        assert!(book.remote_speech(2));
+        assert_eq!(book.outgoing(&s, 1, &json!({}))[0].value["speechAccepted"], json!([2]));
+        book.platforms.get_mut(&2).unwrap().1 -= Duration::from_secs(7);
+        assert!(!book.remote_speech(2));
+        ask["platform"] = json!("mobile");
+        book.accept(2, &ask, &s, 1);
+        assert!(book.remote_speech(2));
     }
     #[test]
     fn only_the_room_host_can_assign_a_targeted_toh_role() {

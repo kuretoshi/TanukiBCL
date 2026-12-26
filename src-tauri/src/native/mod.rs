@@ -299,23 +299,25 @@ impl Backend {
                 let raw=get(4); let Some(array)=raw.as_array().filter(|a|a.len()<=320044)else{return Ok(json!(false));};
                 let Some(bytes):Option<Vec<u8>>=array.iter().map(|v|v.as_u64().filter(|n|*n<=255).map(|n|n as u8)).collect()else{return Ok(json!(false));};
                 if jobs.is_empty() || !speech_audio::valid_wav(&bytes) || !self.live_speech.lock().unwrap().begin(session,player,at,mods::addon::now()){return Ok(json!(false));}
+                let cold_start = !self.local_speech.is_warm();
                 let result=self.local_speech.transcribe_text(&bytes);
                 if !self.live_speech.lock().unwrap().end(session,player,at){return Ok(json!(false));}
                 let Some(text)=result? else{return Ok(json!(false));};
                 let state=self.state.lock().unwrap().clone();
-                if !permitted(&state,player)||!self.local_speech.enabled()||mods::addon::now().saturating_sub(at)>5000{return Ok(json!(false));}
+                if !permitted(&state,player)||!self.local_speech.enabled(){return Ok(json!(false));}
                 let room=self.addon_link.lock().unwrap().speech_state();
                 let dictionary=stone_dictionary::Dictionary::from_room(&room["stoneDictionary"]);
                 let mut sent=false;
                 for job in jobs {
+                    if !live_speech::result_in_time(&job, cold_start, at, mods::addon::now()) { continue; }
                     // Dictionary work must not hold the addon link lock. Recheck
                     // the live session/job after conversion before sending.
                     if !crate::voice::speech::matches_dictionary(&text,&job,true,&dictionary) { continue; }
                     let state=self.state.lock().unwrap().clone();
-                    if !permitted(&state,player)||!self.local_speech.enabled()||mods::addon::now().saturating_sub(at)>5000 { continue; }
+                    if !permitted(&state,player)||!self.local_speech.enabled()||!live_speech::result_in_time(&job, cold_start, at, mods::addon::now()) { continue; }
                     let mut link=self.addon_link.lock().unwrap();let live=link.speech_state();
                     let mut requests=self.live_speech.lock().unwrap();
-                    if live["session"]==session && live_speech::current(&job,&live,mods::addon::now()) && !requests.handled(&job) {
+                    if live["session"]==session && requests.permits(player) && live_speech::current(&job,&live,mods::addon::now()) && !requests.handled(&job) {
                         if link.speech_command(&state,"word",session,player,job["request"].as_u64().unwrap_or(0),job["kind"].as_str().unwrap_or(""),"") { requests.accept(&job); sent=true; }
                     }
                 }
@@ -334,7 +336,7 @@ impl Backend {
                 let Some(bytes):Option<Vec<u8>>=array.iter().map(|v|v.as_u64().filter(|n|*n<=255).map(|n|n as u8)).collect()else{return Ok(json!(false));};
                 let word=self.local_speech.transcribe_dictionary(&bytes,job.unwrap()["maxCharacters"].as_u64().unwrap_or(0)as usize,&stone_dictionary::Dictionary::from_room(&speech["stoneDictionary"]))?;
                 let state=self.state.lock().unwrap().clone();
-                if !self.local_speech.enabled(){return Ok(json!(false));}
+                if !self.local_speech.enabled() || !self.live_speech.lock().unwrap().permits(player){return Ok(json!(false));}
                 return Ok(json!(word.is_some_and(|word|self.addon_link.lock().unwrap().speech_command(&state,"word",session,player,request,"stone",&word))));
             }
             "NOS_HERO_SPEECH_STATE" => {
@@ -343,7 +345,7 @@ impl Backend {
                 self.local_speech.set_active(active);
                 if !active { self.live_speech.lock().unwrap().reset("");return Ok(Value::Null); }
                 let mut speech=self.addon_link.lock().unwrap().speech_state();
-                self.live_speech.lock().unwrap().reset(speech["session"].as_str().unwrap_or(""));
+                self.live_speech.lock().unwrap().route(speech["session"].as_str().unwrap_or(""), &get(0));
                 if speech.is_object(){speech["localNeuralConfigured"]=json!(self.local_speech.enabled());}
                 return Ok(speech);
             }
@@ -355,6 +357,7 @@ impl Backend {
                 let mut link = self.addon_link.lock().unwrap();
                 if channel == "NOS_HERO_SPEECH_READY" {
                     for p in get(1).as_array().into_iter().flatten().take(24) {
+                        if !self.live_speech.lock().unwrap().permits(p.as_u64().unwrap_or(256)) { continue; }
                         if self.local_speech.enabled() && get(2).as_array().is_some_and(|ids|ids.contains(p)) {
                             link.neural_ready(&state,text(0),p.as_u64().unwrap_or(256)); continue;
                         }
@@ -369,6 +372,7 @@ impl Backend {
                         );
                     }
                 } else {
+                    if !self.live_speech.lock().unwrap().permits(get(1).as_u64().unwrap_or(256)) { return Ok(json!(false)); }
                     return Ok(json!(link.speech_command(
                         &state,
                         "word",

@@ -93,7 +93,15 @@ export class HeroSpeech {
 	>();
 	private inputs = new Map<string, Input>();
 	private captures = new Map<number, Capture>();
-	private platforms = new Map<string, { platform: SpeechPlatform; until: number }>();
+	private platforms = new Map<
+		string,
+		{ platform: SpeechPlatform; until: number; clientId?: number; delegated: boolean }
+	>();
+	private clientId = -1;
+	private hostId = -1;
+	private missingModel = false;
+	private checkModelAt = 0;
+	routeChanged = false;
 	private handled = new Set<string>();
 	private model?: Model;
 	private loading = false;
@@ -110,12 +118,55 @@ export class HeroSpeech {
 	private timer?: ReturnType<typeof setInterval>;
 	constructor(private context: AudioContext) {}
 	setContext(state: AmongUsState): void {
+		if (
+			this.hostId !== state.hostId ||
+			this.clientId !== state.clientId ||
+			this.host !== state.isHost ||
+			this.lobby !== state.lobbyCode ||
+			state.gameState === GameState.MENU ||
+			state.gameState === GameState.UNKNOWN
+		) {
+			for (const peer of this.platforms.values()) peer.delegated = false;
+			this.routeChanged = true;
+			this.hostId = state.hostId;
+			this.clientId = state.clientId;
+		}
 		if (this.lobby !== state.lobbyCode) {
 			this.platforms.clear();
 			this.clear();
 		}
 		this.lobby = state.lobbyCode;
 		this.host = state.isHost;
+		for (const [key, peer] of this.platforms) {
+			if (!peer.delegated) continue;
+			const player = state.players.find((p) => p.clientId === peer.clientId && !p.disconnected);
+			const input = this.inputs.get(key);
+			if (!player || peer.until <= Date.now() || (input && input.player !== player.id)) {
+				peer.delegated = false;
+				if (this.host) this.routeChanged = true;
+			}
+		}
+		// Negotiate in the lobby, before any role needs its first audio frame. A deliberate
+		// opt-out still uses the installed PC's own lightweight recognizer.
+		if (
+			!this.host &&
+			this.hostId > 0 &&
+			Date.now() >= this.checkModelAt &&
+			hasTanukiAddon(state) &&
+			[GameState.LOBBY, GameState.TASKS, GameState.DISCUSSION].includes(state.gameState)
+		) {
+			this.checkModelAt = Date.now() + 3000;
+			void ipcRenderer
+				.invoke('VOICE_STONE_LOCAL_STATUS')
+				.then((status) => {
+					const missing = !!status && typeof status === 'object' && 'available' in status && status.available === false;
+					if (this.disposed || missing === this.missingModel) return;
+					this.missingModel = missing;
+					this.routeChanged = true;
+					for (const peer of this.platforms.values()) peer.delegated = false;
+				})
+				.catch(() => {});
+		}
 		const player = state.players.find((p) => p.isLocal);
 		if (this.local !== (player?.id ?? -1)) voiceStoneRecognition.clear();
 		this.local = player?.id ?? -1;
@@ -133,9 +184,33 @@ export class HeroSpeech {
 			}, 200);
 		}
 	}
-	setPeerPlatform(key: string, platform: unknown): void {
+	announcement() {
+		this.routeChanged = false;
+		if (!this.host) return this.missingModel && this.hostId > 0 ? { speechHostId: this.hostId } : {};
+		const speechAccepted: number[] = [];
+		for (const [key, peer] of this.platforms) {
+			if (peer.delegated && peer.until > Date.now() && peer.clientId !== undefined && this.inputs.has(key))
+				speechAccepted.push(peer.clientId);
+		}
+		return { speechAccepted };
+	}
+	setPeerPlatform(key: string, platform: unknown, clientId?: number, data?: Record<string, unknown>): void {
+		const delegated =
+			platform === 'desktop' &&
+			this.hostId > 0 &&
+			clientId !== undefined &&
+			clientId !== this.clientId &&
+			(this.host
+				? this.hostId === this.clientId && data?.speechHostId === this.clientId
+				: this.missingModel &&
+					clientId === this.hostId &&
+					Array.isArray(data?.speechAccepted) &&
+					data.speechAccepted.length <= 255 &&
+					data.speechAccepted.includes(this.clientId));
+		const previous = this.platforms.get(key);
+		if (this.host && delegated !== !!previous?.delegated) this.routeChanged = true;
 		if (platform === 'desktop' || platform === 'web' || platform === 'mobile')
-			this.platforms.set(key, { platform, until: Date.now() + 6500 });
+			this.platforms.set(key, { platform, until: Date.now() + 6500, clientId, delegated });
 		else this.platforms.delete(key);
 	}
 	setInput(key: string, source: AudioNode, player: number, allowed: () => boolean): void {
@@ -146,9 +221,14 @@ export class HeroSpeech {
 		}
 		this.removeCaptureForInput(key);
 		this.inputs.set(key, { source, player, allowed });
+		if (this.host && this.platforms.get(key)?.delegated) {
+			if (old && old.player !== player) this.platforms.delete(key);
+			this.routeChanged = true;
+		}
 	}
 	removeInput(key: string): void {
 		if (key === 'local') voiceStoneRecognition.clear();
+		if (this.host && this.platforms.get(key)?.delegated) this.routeChanged = true;
 		this.removeCaptureForInput(key);
 		this.inputs.delete(key);
 		this.platforms.delete(key);
@@ -161,10 +241,18 @@ export class HeroSpeech {
 	}
 	private permitted(key: string, input: Input): boolean {
 		const identity = this.platforms.get(key);
+		const local = key === 'local' && input.player === this.local;
+		const delegated = local
+			? !this.host &&
+				this.missingModel &&
+				!this.state?.localNeuralConfigured &&
+				[...this.platforms.values()].some((p) => p.clientId === this.hostId && p.delegated && p.until > Date.now())
+			: identity?.delegated === true;
 		return shouldRecogniseSpeech(
-			key === 'local' && input.player === this.local,
+			local,
 			this.host,
-			identity && identity.until > Date.now() ? identity.platform : undefined
+			identity && identity.until > Date.now() ? identity.platform : undefined,
+			delegated
 		);
 	}
 	private selected(state: HeroSpeechState): HeroSpeechPlayer[] {
@@ -185,7 +273,8 @@ export class HeroSpeech {
 		}
 	}
 	private async pollCore(): Promise<void> {
-		const state = (await ipcRenderer.invoke('NOS_HERO_SPEECH_STATE')) as HeroSpeechState | null;
+		const routedPlayers = [...this.inputs].filter(([key, i]) => this.permitted(key, i)).map(([, i]) => i.player);
+		const state = (await ipcRenderer.invoke('NOS_HERO_SPEECH_STATE', routedPlayers)) as HeroSpeechState | null;
 		if (this.disposed || !this.enabled) return;
 		if (!state) {
 			this.clear();
@@ -234,6 +323,13 @@ export class HeroSpeech {
 			[...new Set(neural.filter((p) => p.kind === 'stone').map((p) => p.playerId))]
 		);
 		this.reconcile(jobs);
+	}
+	// Keep the next speaker's clip in the existing per-player buffer while the worker is full.
+	private workerFull(): boolean {
+		let count = 0;
+		for (const c of this.live.values()) if (c.busy) count++;
+		for (const c of this.recordings.values()) if (c.pending) count++;
+		return count >= 4;
 	}
 	private reconcileLive(jobs: HeroSpeechPlayer[], session: string): void {
 		const groups = new Map<number, HeroSpeechPlayer[]>();
@@ -289,7 +385,7 @@ export class HeroSpeech {
 				silent.connect(this.context.destination);
 			}
 			const c = this.live.get(id)!;
-			if (c.busy) continue;
+			if (c.busy || this.workerFull()) continue;
 			const wav = c.audio.take(Date.now());
 			if (!wav) continue;
 			c.busy = true;
@@ -337,7 +433,7 @@ export class HeroSpeech {
 				capture.warm.forEach((chunk) => this.appendRecording(capture, chunk.samples, chunk.at));
 			} else capture.job = job;
 			if (!job.request || this.handled.has(this.jobKey(job))) continue;
-			if (capture.pending === job.request) continue;
+			if (capture.pending === job.request || this.workerFull()) continue;
 			if (job.recordUntil! > Date.now() && !capture.activity.ended(Date.now())) continue;
 			const wav = capture.recorder.wav();
 			const final = job.recordUntil! <= Date.now();

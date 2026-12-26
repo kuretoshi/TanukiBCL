@@ -44,9 +44,10 @@ pub fn row_valid(kind: &str, p: &Value, now: u64) -> bool {
                 && range(&p["y"], -10000., 10000.)
                 && range(&p["range"], 1., 10.)
         }
-        "heroes" => p["kind"]
-            .as_str()
-            .is_some_and(|s| ["super", "evil"].contains(&s)),
+        "heroes" => {
+            p["kind"].as_str().is_some_and(|s| ["super", "evil"].contains(&s))
+                && optional_bool(p, "lowpass")
+        }
         "portable" => range(&p["extraRange"], 0.0, 30.0),
         "megaphones" => {
             range(&p["energy"], 0.0, 1.0)
@@ -248,7 +249,11 @@ pub fn scalars(snapshot: &Value) -> Option<Value> {
             return None;
         }
         if hero != 0 {
-            heroes.push(json!({"playerId":id,"kind":if hero==1{"super"}else{"evil"}}));
+            let mut entry = json!({"playerId":id,"kind":if hero==1{"super"}else{"evil"}});
+            if v2 && data & (1 << 11) != 0 {
+                entry["lowpass"] = Value::Bool(true);
+            }
+            heroes.push(entry);
         }
         if active {
             portable.push(json!({"playerId":id,"extraRange":range as f64/2.0}));
@@ -551,6 +556,9 @@ mod tests {
         let value = scalars(&snapshot).unwrap();
         assert_eq!(value["heroes"][0]["kind"], "super");
         assert_eq!(value["portable"][0]["extraRange"], 10.0);
+        assert!(value["heroes"][0].get("lowpass").is_none());
+        let filtered = json!({"addonData":0x54420001u32,"players":[{"playerId":1,"addonData":0x544c0802u32}]});
+        assert_eq!(scalars(&filtered).unwrap()["heroes"], json!([{"playerId":1,"kind":"evil","lowpass":true}]));
     }
 }
 

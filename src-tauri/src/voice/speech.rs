@@ -46,11 +46,14 @@ pub fn normalise(text: &str) -> String {
         })
         .collect()
 }
-fn forbidden_normalise(text: &str) -> String {
+fn forbidden_spelling(text: &str) -> String {
     static INITIALISM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     // No lookahead: keep the non-Latin suffix in the replacement.
     let normal = normalise(text);
-    let reading = INITIALISM.get_or_init(|| regex::Regex::new(r"(^|[^a-z])ng($|[^a-z])").unwrap()).replace_all(&normal, "${1}えぬじー${2}");
+    INITIALISM.get_or_init(|| regex::Regex::new(r"(^|[^a-z])ng($|[^a-z])").unwrap())
+        .replace_all(&normal, "${1}えぬじー${2}").into_owned()
+}
+fn expand_long_vowels(reading: &str) -> String {
     const GROUPS: [&str; 5] = ["ぁあかがさざただなはばぱまゃやらゎわゕ", "ぃいきぎしじちぢにひびぴみりゐ", "ぅうくぐすずつづぬふぶぷむゅゆるゔ", "ぇえけげせぜてでねへべぺめれゑゖ", "ぉおこごそぞとどのほぼぽもょよろを"];
     let mut output = String::new();
     for c in reading.chars() {
@@ -59,41 +62,51 @@ fn forbidden_normalise(text: &str) -> String {
     }
     output
 }
-fn matches_forbidden(text: &str, words: Option<&Vec<Value>>) -> bool {
+fn contains_forbidden<'a>(text: &str, words: impl Iterator<Item = &'a str>) -> bool {
+    let spelling = forbidden_spelling(text);
+    let normal = expand_long_vowels(&spelling);
+    words.map(forbidden_spelling).any(|word| {
+        // In そのうた, the preceding の must not absorb the initial う of うた.
+        word.encode_utf16().count() >= 2
+            && (spelling.contains(&word) || normal.contains(&expand_long_vowels(&word)))
+    })
+}
+fn matches_forbidden(text: &str, words: &[Value], dictionary: &crate::native::stone_dictionary::Dictionary) -> bool {
+    if !(1..=3).contains(&words.len()) { return false; }
+    let words = words.iter().filter_map(Value::as_str);
+    // Check the original sentence before a compound or contextual IME reading can hide a hit.
+    if contains_forbidden(text, words.clone()) { return true; }
+    let readings: Vec<_> = std::iter::once(text).chain(words)
+        .map(|s| normalise(&dictionary.replace(s, true))).collect();
+    if contains_forbidden(&readings[0], readings[1..].iter().map(String::as_str)) { return true; }
     static KANJI: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let kanji = KANJI.get_or_init(|| regex::Regex::new(r"[\p{Han}々〆]").unwrap());
-    let mut readings: Vec<String> = std::iter::once(text).chain(words.into_iter().flatten().filter_map(Value::as_str)).map(normalise).collect();
-    if readings.len() < 2 || readings.len() > 4 { return false; }
-    if readings.iter().any(|t| kanji.is_match(t)) {
-        let Some(converted) = super::japanese_reading::read(readings) else { return false; };
-        readings = converted;
-    }
-    let normal = forbidden_normalise(&readings[0]);
-    readings[1..].iter().filter(|t| !kanji.is_match(t)).any(|word| {
-        let word = forbidden_normalise(word);
-        word.encode_utf16().count() >= 2 && normal.contains(&word)
-    })
+    if !readings.iter().any(|t| kanji.is_match(t)) { return false; }
+    let Some(converted) = super::japanese_reading::read(readings) else { return false; };
+    contains_forbidden(&converted[0], converted[1..].iter().map(String::as_str).filter(|t| !kanji.is_match(t)))
 }
 pub fn matches(text: &str, job: &Value, final_result: bool) -> bool {
     matches_dictionary(text, job, final_result, &crate::native::stone_dictionary::Dictionary::default())
 }
 pub fn matches_dictionary(text:&str,job:&Value,final_result:bool,dictionary:&crate::native::stone_dictionary::Dictionary)->bool{
     if text.encode_utf16().count()>4096{return false;}
-    let reading=job["kind"]=="ng";
-    let text=dictionary.replace(text,reading);
+    if job["kind"] == "ng" {
+        return final_result && job["words"].as_array()
+            .is_some_and(|words| matches_forbidden(text, words, dictionary));
+    }
+    let text=dictionary.replace(text,false);
     let mut job=job.clone();
-    if let Some(words)=job["words"].as_array(){job["words"]=json!(words.iter().filter_map(Value::as_str).map(|word|dictionary.replace(word,reading)).collect::<Vec<_>>());}
+    if let Some(words)=job["words"].as_array(){job["words"]=json!(words.iter().filter_map(Value::as_str).map(|word|dictionary.replace(word,false)).collect::<Vec<_>>());}
     matches_plain(&text,&job,final_result)
 }
 fn matches_plain(text: &str, job: &Value, final_result: bool) -> bool {
-    if text.encode_utf16().count() > 4096 || job["kind"] == "ng" && !final_result {
+    if text.encode_utf16().count() > 4096 {
         return false;
     }
     let words = job["words"].as_array();
-    if job["kind"] == "ng" { return matches_forbidden(text, words); }
     let default = words.is_none_or(Vec::is_empty)
         || words.and_then(|ws| ws.first()).is_some_and(|v| v == "変身");
-    if job["kind"] != "ng" && default {
+    if default {
         let n: String = text
             .nfkc()
             .filter(|c| !c.is_whitespace() && !"、。！!？?・".contains(*c))
@@ -405,13 +418,19 @@ fn run(
             (!jobs.is_empty()).then_some((key.clone(),(*id,jobs)))
         }).collect();
         live.retain(|key,(signature,_,_)|live_jobs.get(key).is_some_and(|(_,jobs)|*signature==job_signature(jobs)));
+        // Leave other speakers' audio buffered until a live worker slot is free.
+        let mut in_flight = live.values().filter(|(_, _, busy)| busy.load(Ordering::Acquire)).count();
         for (key,(id,jobs)) in &live_jobs {
             let (_,audio,busy)=live.entry(key.clone()).or_insert_with(||(job_signature(jobs),super::live_speech_audio::LiveAudio::default(),Arc::new(AtomicBool::new(false))));
-            if !busy.load(Ordering::Acquire) {
+            if in_flight < 4 && !busy.load(Ordering::Acquire) {
                 if let Some(wav)=audio.take(t) {
                     busy.store(true,Ordering::Release);
                     let refs=jobs.iter().map(|j|json!({"kind":j["kind"],"request":j["request"]})).collect();
-                    if events.try_send(Event::LiveAudio(c.session.clone(),*id,refs,t,wav,busy.clone())).is_err(){busy.store(false,Ordering::Release);}
+                    if events.try_send(Event::LiveAudio(c.session.clone(),*id,refs,t,wav,busy.clone())).is_err(){
+                        busy.store(false,Ordering::Release);
+                    } else {
+                        in_flight += 1;
+                    }
                 }
             }
         }
@@ -722,6 +741,28 @@ mod tests {
         assert_eq!(dictionary.replace("しょーゆと醤油",true),"しょうゆとしょうゆ");
     }
 
+    #[test]
+    fn forbidden_word_survives_sentence_context() {
+        for (words, text) in [
+            (json!(["タスク"]), "今から、タ ス クを終わらせます！"),
+            (json!(["一日"]), "今日は一日中タスクです"),
+            (json!(["うた"]), "そのうたがいい"),
+            (json!(["歌声", "うたごえ"]), "そのウタゴエが好きです"),
+        ] {
+            let job = json!({"kind":"ng","words":words});
+            assert!(matches(text, &job, true), "{words} did not match {text}");
+            assert!(!matches(text, &job, false));
+        }
+        assert!(!matches("今日は一回だけです", &json!({"kind":"ng","words":["一日"]}), true));
+        let dictionary = crate::native::stone_dictionary::Dictionary::parse(json!({
+            "schema":1,"entries":[{"word":"緊急会議","readings":["ぼたん"]}]
+        }).to_string().as_bytes()).unwrap();
+        let job = json!({"kind":"ng","words":["会議"]});
+        assert!(matches_dictionary("今から緊急会議を開きます", &job, true, &dictionary));
+        assert!(!matches(&("あ".repeat(4095) + "会議"), &job, true));
+        let job = json!({"kind":"ng","words":["緊急会議"]});
+        assert!(matches_dictionary("今からぼたんを押します", &job, true, &dictionary));
+    }
     #[test]
     fn forbidden_words_use_real_japanese_readings_and_long_vowels() {
         for (word, text) in [("とりにく", "これは鶏肉です"), ("鶏肉", "とりにくです"),

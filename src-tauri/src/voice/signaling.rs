@@ -160,6 +160,7 @@ impl Engine {
                 .join("backend/rust-speech")
         };
         let mut speech = super::speech::Speech::new(speech_path);
+        let mut speech_check = Instant::now() - Duration::from_secs(3);
         let mut vad = Vad::default();
         let mut gate = Gate::default();
         let mut last_phase = None;
@@ -339,6 +340,16 @@ impl Engine {
                     self.controls.radio_pending.store(state["mod"]=="NoS"&&held&&!radio.active(),Ordering::Relaxed);
                     let game_muted=state["mod"]=="NoS"&&matches!(phase,Some(1|2))&&local(&state).is_some_and(|p|(rules["nosFixerJammingVoiceBlock"]!=false&&p["nosPlayer"]["isJammed"]==true)||super::roles::limit_speech_muted(&state,&p["id"]));
                     self.controls.game_muted.store(game_muted,Ordering::Relaxed);
+                    metadata.retain_speech(|client| clients.iter().any(|(key, c)|
+                        c["clientId"] == client && peers.get(key).is_some_and(|p| p.connected)));
+                    if super::roles::addon(&state) && !host && parsed_host > 0 && speech_check.elapsed() >= Duration::from_secs(3) {
+                        speech_check = Instant::now();
+                        if let Some(app) = &self.app {
+                            let backend = app.state::<Arc<crate::Backend>>().inner().clone();
+                            metadata.speech_missing = backend.request("main", "VOICE_STONE_LOCAL_STATUS", vec![], "invoke")
+                                .await.is_ok_and(|s| s["available"] == false);
+                        }
+                    }
                     send_controls(&mut socket,&peers,&clients,metadata.outgoing(&state,parsed_host,&rules)).await?;
                     let radio_ids=radio.ids();
                     let selected_sources=sources.selected(&state,&clients);let voice_clients:serde_json::Map<String,Value>=clients.iter().filter(|(id,c)|c["clientId"].as_i64().is_some_and(|c|selected_sources.get(&c)==Some(id))).map(|(k,v)|(k.clone(),v.clone())).collect();
@@ -378,7 +389,40 @@ impl Engine {
                     if bridge_time.elapsed()>=Duration::from_millis(200){
                         bridge_time=Instant::now();
                         let mut speech_state=Value::Null;let mut speech_inputs=Vec::new();
-                        if super::roles::addon(&state){if let Some(app)=&self.app{let backend=app.state::<Arc<crate::Backend>>().inner().clone();speech_state=backend.request("main","NOS_HERO_SPEECH_STATE",vec![],"invoke").await.unwrap_or(Value::Null);if let Some(me)=local(&state).filter(|_|self.controls.transmitting(prefs.push_to_talk_mode)){speech_inputs.push(("local".to_string(),me["id"].as_u64().unwrap_or(256)));}if host{for(id,c)in &clients{if matches!(metadata.platform(c["clientId"].as_i64().unwrap_or(-1)),Some("web"|"mobile"))&&state["players"].as_array().is_some_and(|ps|ps.iter().any(|p|p["clientId"]==c["clientId"]&&p["disconnected"]!=true&&(p["isDead"]!=true||speech_state["players"].as_array().is_some_and(|jobs|jobs.iter().any(|j|j["playerId"]==p["id"]&&j["kind"]=="hero"&&j["request"].as_u64().is_some_and(|r|r>=1000000000)))))){speech_inputs.push((id.clone(),c["playerId"].as_u64().unwrap_or(256)));}}}}}
+                        if super::roles::addon(&state) {
+                            if let Some(app) = &self.app {
+                                let backend = app.state::<Arc<crate::Backend>>().inner().clone();
+                                let mut routed = Vec::new();
+                                if let Some(me) = local(&state) {
+                                    if host || metadata.local_speech(parsed_host, false) {
+                                        routed.push(me["id"].clone());
+                                    }
+                                }
+                                if host {
+                                    for (id, c) in &clients {
+                                        if !metadata.remote_speech(c["clientId"].as_i64().unwrap_or(-1))
+                                            || !peers.get(id).is_some_and(|p| p.connected) { continue; }
+                                        let player = state["players"].as_array().and_then(|ps| ps.iter().find(|p|
+                                            p["clientId"] == c["clientId"] && p["id"] == c["playerId"]
+                                            && p["isLocal"] != true && p["disconnected"] != true));
+                                        if let Some(p) = player {
+                                            routed.push(p["id"].clone());
+                                            speech_inputs.push((id.clone(), p["id"].as_u64().unwrap_or(256)));
+                                        }
+                                    }
+                                }
+                                speech_state = backend.request("main", "NOS_HERO_SPEECH_STATE", vec![json!(routed)], "invoke").await.unwrap_or(Value::Null);
+                                // The only ghost input is an open voice authentication task.
+                                speech_inputs.retain(|(_, id)| state["players"].as_array().is_some_and(|ps|
+                                    ps.iter().any(|p| p["id"] == *id && p["isDead"] != true))
+                                    || speech_state["players"].as_array().is_some_and(|jobs| jobs.iter().any(|j|
+                                        j["playerId"] == *id && j["kind"] == "hero" && j["request"].as_u64().is_some_and(|r| r >= 1000000000))));
+                                if let Some(me) = local(&state).filter(|_| self.controls.transmitting(prefs.push_to_talk_mode)
+                                    && (host || metadata.local_speech(parsed_host, speech_state["localNeuralConfigured"] == true))) {
+                                    speech_inputs.push(("local".to_string(), me["id"].as_u64().unwrap_or(256)));
+                                }
+                            }
+                        }
                         speech.configure(&speech_state,speech_inputs);mixer.lock().unwrap().speech=speech.sender();
                         if let Some(app)=&self.app{let backend=app.state::<Arc<crate::Backend>>().inner().clone();for event in speech.events(){match event{super::speech::Event::Ready(session,player,neural)=>{let _=backend.request("main","NOS_HERO_SPEECH_READY",vec![json!(session),json!([player]),if neural{json!([player])}else{json!([])}],"send").await;},super::speech::Event::Word(session,player,request,kind,word,status)=>{let sent=backend.request("main","NOS_HERO_SPEECH_WORD",vec![json!(session),json!(player),json!(request),json!(kind),json!(word)],"send").await.is_ok_and(|v|v==true);status.store(if sent{2}else{0},std::sync::atomic::Ordering::Release);},super::speech::Event::Audio(session,player,request,wav,status)=>{let backend=backend.clone();tauri::async_runtime::spawn(async move {let sent=backend.request("main","VOICE_STONE_LOCAL_TRANSCRIBE",vec![json!(session),json!(player),json!(request),json!(wav)],"invoke").await.is_ok_and(|v|v==true);status.store(if sent{2}else{0},std::sync::atomic::Ordering::Release);});},super::speech::Event::LiveAudio(session,player,jobs,at,wav,busy)=>{let backend=backend.clone();tauri::async_runtime::spawn(async move {let _=backend.request("main","HERO_SPEECH_LOCAL_TRANSCRIBE",vec![json!(session),json!(player),json!(jobs),json!(at),json!(wav)],"invoke").await;busy.store(false,std::sync::atomic::Ordering::Release);});},super::speech::Event::Error(error)=>{self.status.lock().unwrap().error=error;}}}}
                         if let Some(app)=&self.app{let requests=mixer.lock().unwrap().recordings.parrot_requests();let backend=app.state::<Arc<crate::Backend>>().inner().clone();for(owner,bird,source)in requests{let _=backend.request("main","NOS_PARROT_CAPTURE",vec![json!(owner),json!(bird),json!(source)],"send").await;}}

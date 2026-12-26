@@ -96,6 +96,31 @@ pub struct Route {
     pub bit_stage: Option<u8>,
 }
 
+#[test]
+fn hero_lowpass_is_optional_and_only_active_for_the_transformed_speaker() {
+    use serde_json::json;
+    let mut state = json!({"mod":"NoS","gameState":1,"map":1,"currentCamera":7,"closedDoors":[],
+        "nosAddonIds":["tanuki.bcl.roles"],
+        "players":[{"id":0,"clientId":1,"isLocal":true,"x":0.0,"y":0.0},
+            {"id":1,"clientId":2,"x":1.0,"y":0.0}]});
+    let listen = |s: &Value| route(s, 2, &json!({"maxDistance":5.32}), &Preferences::default(), &json!({}), &[]);
+    for kind in ["super", "evil"] {
+        state["gameState"] = json!(1);
+        state["nosHeroTransforms"] = json!([{"playerId":1,"kind":kind}]);
+        let normal = listen(&state);
+        assert!(normal.effects.filter.is_none() && normal.gains.iter().any(|g| *g > 0.0));
+        state["nosHeroTransforms"][0]["lowpass"] = json!(true);
+        let filtered = listen(&state);
+        assert_eq!(filtered.gains, normal.gains);
+        assert_eq!(filtered.effects.filter.unwrap().frequency, 1200.0);
+        state["gameState"] = json!(2);
+        assert!(listen(&state).effects.filter.is_none());
+        state["gameState"] = json!(1);
+        state["nosHeroTransforms"][0]["playerId"] = json!(0);
+        assert!(listen(&state).effects.filter.is_none());
+    }
+}
+
 #[cfg(test)]
 mod gluttony_tests {
     use super::*;
@@ -644,10 +669,12 @@ pub(super) fn route_at(
             gain = if on_camera { 0.8 } else { 0.5 };
         }
     }
-    if nos
-        && flag(rules, "nosFixerJammingLowpass")
-        && rules["nosFixerJammingVoiceBlock"] == false
-        && jammed
+    let hero_lowpass = !other_dead
+        && roles::hero_transform(state, other).is_some_and(|hero| flag(hero, "lowpass"));
+    if hero_lowpass
+        || (nos && flag(rules, "nosFixerJammingLowpass")
+            && rules["nosFixerJammingVoiceBlock"] == false
+            && jammed)
     {
         effects.filter = Some(Filter {
             highpass: false,

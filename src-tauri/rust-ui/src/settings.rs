@@ -582,8 +582,8 @@ fn stone_speech_section(s: &State) -> String {
     let hint = match runtime {
         None => "実行環境を確認しています。",
         Some(false) => "Microsoft Visual C++ v14 Redistributable（x64）が未導入、または必要なファイルが不足しています。公式ページからx64版を導入後、「再確認」を押してください。",
-        Some(true) if local["available"] == true => "PCは各自の端末、Web・モバイル参加者の分はホストが認識します。オフにすると従来の軽量方式を使います。",
-        _ => "共有モデルが未準備のため、軽量ローカル認識を使用します。",
+        Some(true) if local["available"] == true => "このPCで自分の声を認識します。オフにすると、このPCで軽量モデルを使います。ホストは未導入のPCとWeb・モバイルの音声も担当します。",
+        _ => "共有モデルが未導入の場合は、対応するホストに認識を任せます。自分がホストの場合や、引き受けを確認できない場合は、このPCで軽量モデルを使います。",
     };
     let download = if runtime == Some(true) { "共有モデルをダウンロード" } else { "Visual C++の公式ダウンロードページ" };
     let download = if local["available"] == true { String::new() } else {

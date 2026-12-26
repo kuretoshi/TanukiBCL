@@ -83,9 +83,10 @@ try {
  assert(validHeroSpeechDescriptor({...envelope,players:[job(1),job(1,'ng'),stoneJob]},99,10000),'three jobs can coexist');
  assert(!validHeroSpeechDescriptor({...envelope,players:[{...stoneJob,maxCharacters:13}]},99,10000));
  const sent=[], recognizers=[];
- let snapshot;
+ let snapshot, available = false;
  const ngSent=new Set();
  globalThis.speechTestIpc={invoke:async(channel,session,player,request,text)=>{
+  if(channel==='VOICE_STONE_LOCAL_STATUS') return {available, enabled:false};
   if(channel!=='NOS_NG_SPEECH_WORD') return snapshot;
   const job=snapshot?.players.find(p=>p.kind==='ng'&&p.playerId===player&&p.request===request);
   const key=JSON.stringify([session,player,request]);
@@ -167,6 +168,83 @@ try {
  speech.setContext({...state,isHost:true}); await speech.poll();
  assert(speech.captures.has(3)); now+=7000; snapshot.players.forEach(p=>p.expires=now+1000); await speech.poll();
  assert(!speech.captures.has(3),'expired platform declaration removes remote recognition');
+ // Exchange the actual version payload fields between two renderer instances.
+ const guest=new HeroSpeech(context);
+ const hostState={...state,clientId:11,hostId:11,players:[{id:1,clientId:11,isLocal:true},{id:2,clientId:22}]};
+ const guestState={...state,isHost:false,clientId:22,hostId:11,players:[{id:2,clientId:22,isLocal:true},{id:1,clientId:11}]};
+ speech.setContext(hostState);
+ guest.setContext(guestState);
+ guest.setInput('local',audio(),2,()=>true);
+ snapshot={...snapshot,players:[job(2,'ng'),job(2,'hero'),{...stoneJob,playerId:2,request:0}]};
+ snapshot.players.forEach(p=>p.expires=now+30000);
+ await guest.poll(); await guest.poll();
+ assert.deepEqual(guest.announcement(),{speechHostId:11});
+ guest.setPeerPlatform('other','desktop',33,{speechAccepted:[22]});
+ guest.setPeerPlatform('host','desktop',11,{});
+ await guest.poll();
+ assert(guest.captures.has(2),'legacy host or another PC cannot silence local Vosk');
+ speech.setPeerPlatform('pc','desktop',22,{speechHostId:33});
+ assert.deepEqual(speech.announcement(),{speechAccepted:[]});
+ speech.setPeerPlatform('pc','desktop',22,guest.announcement());
+ assert.deepEqual(speech.announcement(),{speechAccepted:[22]});
+ guest.setPeerPlatform('host','desktop',11,speech.announcement());
+ await guest.poll();
+ assert.equal(guest.captures.size,0,'acknowledged PC releases its local lightweight recognizer');
+ await speech.poll(); await speech.poll();
+ assert(speech.captures.has(2),'host without a shared model can still recognize the guest');
+ snapshot.localNeuralConfigured=true;
+ await speech.poll();
+ assert(speech.live.has(2) && speech.recordings.has('2|stone'),'host uses shared recognition for all guest jobs');
+ snapshot.localNeuralConfigured=false;
+ guest.setContext({...guestState,hostId:33});
+ await guest.poll(); await guest.poll();
+ assert(guest.captures.has(2),'host migration invalidates the previous acknowledgement');
+ guest.setContext(guestState);
+ guest.setPeerPlatform('host','desktop',11,{speechAccepted:[22]});
+ await guest.poll();
+ guest.setContext({...guestState,players:[guestState.players[0],{...guestState.players[1],disconnected:true}]});
+ await guest.poll(); await guest.poll();
+ assert(guest.captures.has(2),'disconnected host cannot keep the local microphone delegated');
+ guest.setContext(guestState);
+ guest.setPeerPlatform('host','desktop',11,{speechAccepted:[22]});
+ await guest.poll();
+ now+=6600;
+ await guest.poll(); await guest.poll(); await speech.poll();
+ assert(guest.captures.has(2) && !speech.captures.has(2),'expired declarations return recognition to the guest');
+ available=true;
+ guest.setContext(guestState);
+ await guest.poll();
+ assert.deepEqual(guest.announcement(),{},'installed but explicitly disabled stays local');
+ guest.setPeerPlatform('host','desktop',11,{speechAccepted:[22]});
+ snapshot.localNeuralConfigured=true;
+ await guest.poll();
+ assert(guest.live.has(2),'installed shared model takes priority over stale acknowledgements');
+ speech.setPeerPlatform('pc','desktop',22,guest.announcement());
+ await speech.poll();
+ assert(!speech.live.has(2),'host drops PC after delegation is withdrawn');
+ guest.dispose();
+ const many=[6,7,8,9,10,11];
+ for(const id of many) {
+  speech.setInput('pc'+id,audio(),id,()=>true);
+  speech.setPeerPlatform('pc'+id,'desktop',id+100,{speechHostId:11});
+ }
+ snapshot.players=many.map(id=>({...job(id,'ng'),expires:now+5000}));
+ await speech.poll();
+ const taken=[], pending=[];
+ const invoke=globalThis.speechTestIpc.invoke;
+ globalThis.speechTestIpc.invoke=(channel,...args)=>channel==='HERO_SPEECH_LOCAL_TRANSCRIBE'
+  ? new Promise(resolve=>pending.push(resolve)) : invoke(channel,...args);
+ for(const [id,c] of speech.live) c.audio.take=()=>{
+  if(!taken.includes(id)){taken.push(id);return new Uint8Array(100);}
+ };
+ await speech.poll();
+ assert.deepEqual(taken,[6,7,8,9],'keep extra speakers buffered while all four worker slots are busy');
+ pending.splice(0).forEach(resolve=>resolve(false));
+ await new Promise(resolve=>setImmediate(resolve));
+ await speech.poll();
+ assert.deepEqual(taken,many,'all six delegated speakers are processed across two polls');
+ pending.forEach(resolve=>resolve(false));
+ globalThis.speechTestIpc.invoke=invoke;
  speech.setContext({...state,gameState:GameState.MENU});
  assert.equal(speech.captures.size,0,'leaving game clears recognition');
  speech.dispose();

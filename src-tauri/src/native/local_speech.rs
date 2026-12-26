@@ -123,12 +123,16 @@ impl Worker {
 #[derive(Default)]
 pub struct LocalSpeech {
     active: AtomicBool,
+    warm: AtomicBool,
     use_base: AtomicBool,
     queued: std::sync::atomic::AtomicUsize,
     worker: Mutex<Option<Worker>>,
     error: Mutex<String>,
 }
 impl LocalSpeech {
+    pub fn is_warm(&self) -> bool {
+        self.warm.load(Ordering::Acquire)
+    }
     pub fn refresh_status(&self) -> Value {
         super::vc_runtime::installed(&root().join("runtime"), true);
         self.status()
@@ -209,7 +213,7 @@ impl LocalSpeech {
             }
         }
         let _slot = Slot(&self.queued);
-        let deadline = Instant::now() + Duration::from_secs(18);
+        let deadline = Instant::now() + Duration::from_millis(super::live_speech::WORKER_TIMEOUT_MS);
         let mut worker = loop {
             if !self.active.load(Ordering::Acquire) {
                 return Ok(None);
@@ -234,11 +238,17 @@ impl LocalSpeech {
             .as_mut()
             .unwrap()
             .transcribe(wav, maximum, deadline, &self.active, text, dictionary);
+        // Silence can be handled by VAD before SenseVoice has loaded.
+        if matches!(&result, Ok(Some(value)) if !value.is_empty()) {
+            self.warm.store(true, Ordering::Release);
+        }
         if result.is_err() {
             if self.active.load(Ordering::Acquire) { self.use_base.store(true, Ordering::Release); }
+            self.warm.store(false, Ordering::Release);
             *worker = None;
         }
         if !self.active.load(Ordering::Acquire) {
+            self.warm.store(false, Ordering::Release);
             *worker = None;
             return Ok(None);
         }
@@ -252,6 +262,7 @@ impl LocalSpeech {
                     .as_ref()
                     .is_some_and(|w| w.used.elapsed() > Duration::from_secs(30))
             {
+                self.warm.store(false, Ordering::Release);
                 *worker = None;
             }
         }
@@ -285,6 +296,7 @@ mod tests {
         let service = LocalSpeech::default();
         service.set_active(true);
         assert!(service.status()["available"] == true);
+        assert!(!service.is_warm());
         assert_ne!(super::super::japanese_speech::model(root()), root());
         let preference = root().join("preferences.json");
         let old = std::fs::read(&preference).ok();
@@ -298,8 +310,11 @@ mod tests {
                 }
             }
         }
-        let _restore = Restore(preference, old);
-        assert!(service.save(&json!(true)));
+        let _restore = (!service.enabled()).then(|| {
+            let restore = Restore(preference, old);
+            assert!(service.save(&json!(true)));
+            restore
+        });
         let raw = std::fs::read(
             root()
                 .parent()
@@ -321,16 +336,11 @@ mod tests {
             at += 8 + n + n % 2;
         }
         let wav = super::super::speech_audio::wav(&pcm).unwrap();
-        assert_eq!(
-            service.transcribe(&wav, 8).unwrap().as_deref(),
-            Some("インポスター")
-        );
-        assert!(service.transcribe_caption(&wav).unwrap().is_some_and(|text| !text.is_empty()));
-        let process_id=service.worker.lock().unwrap().as_ref().unwrap().child.id();
+        let mut process_id = None;
         for (file,job) in [
+            ("Microsoft_Haruka_Desktop-5.wav", json!({"kind":"ng","words":["インポスター"]})),
             ("Microsoft_Haruka_Desktop-6.wav", json!({"kind":"hero","words":["変身"]})),
             ("Microsoft_Haruka_Desktop-3.wav", json!({"kind":"ng","words":["タスク"]})),
-            ("Microsoft_Haruka_Desktop-5.wav", json!({"kind":"ng","words":["インポスター"]})),
         ] {
             let raw=std::fs::read(root().parent().unwrap().join("evaluation").join(file)).unwrap();
             let mut at=12;
@@ -342,9 +352,15 @@ mod tests {
             };
             let text=service.transcribe_text(&super::super::speech_audio::wav(&pcm).unwrap()).unwrap().unwrap();
             assert!(crate::voice::speech::matches(&text,&job,true),"shared hero/NG full transcript failed");
-            assert_eq!(service.worker.lock().unwrap().as_ref().unwrap().child.id(),process_id,"one native model serves all roles");
+            assert!(service.is_warm());
+            let pid = service.worker.lock().unwrap().as_ref().unwrap().child.id();
+            assert_eq!(*process_id.get_or_insert(pid), pid, "one native model serves all roles");
         }
+        assert_eq!(service.transcribe(&wav, 8).unwrap().as_deref(), Some("インポスター"));
+        assert!(service.transcribe_caption(&wav).unwrap().is_some_and(|text| !text.is_empty()));
+        assert_eq!(Some(service.worker.lock().unwrap().as_ref().unwrap().child.id()), process_id);
         service.set_active(false);
+        assert!(!service.is_warm());
         assert!(service.worker.lock().unwrap().is_none());
         assert!(service.transcribe(&wav, 8).unwrap().is_none());
         service.set_active(true);

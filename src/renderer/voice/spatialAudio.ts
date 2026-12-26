@@ -1,3 +1,4 @@
+import { heroTransformFor } from '../../common/HeroTransformState';
 import { wallEarFor } from '../../common/WallEarState';
 import { AmongUsState, GameState, Player } from '../../common/AmongUsState';
 import { ISettings, ILobbySettings } from '../../common/ISettings';
@@ -171,18 +172,20 @@ export function calculateVoiceAudio(input: VoiceAudioInput): VoiceAudioResult {
 		return result;
 
 	let panPos: [number, number] = [other.x - me.x, other.y - me.y];
+	const roleLowpass =
+		(!other.isDead && heroTransformFor(state, other.id)?.lowpass === true) ||
+		(state.mod === 'NoS' &&
+			activeLobbySettings.nosFixerJammingLowpass === true &&
+			activeLobbySettings.nosFixerJammingVoiceBlock === false &&
+			(me.nosPlayer?.isJammed === true || other.nosPlayer?.isJammed === true));
 	const megaphone = chargingMegaphone(state, other);
 	if (megaphone && !ear && !me.isDead && !activeLobbySettings.deadOnly) {
 		const commsBlocked = activeLobbySettings.commsSabotage && state.comsSabotaged && !me.isImpostor;
-		const jammedLowpass =
-			activeLobbySettings.nosFixerJammingLowpass === true &&
-			activeLobbySettings.nosFixerJammingVoiceBlock === false &&
-			(me.nosPlayer?.isJammed === true || other.nosPlayer?.isJammed === true);
 		return applySwallowVoice({
 			gain: commsBlocked ? 0 : megaphoneGain(megaphone.range, other.x - me.x, other.y - me.y),
 			panPosition: settings.enableSpatialAudio ? panPos : [0, 0],
 			panMaxDistance: megaphone.range,
-			muffle: jammedLowpass ? { type: 'lowpass', frequency: 1200, q: Math.SQRT1_2 } : false,
+			muffle: roleLowpass ? { type: 'lowpass', frequency: 1200, q: Math.SQRT1_2 } : false,
 			reverb: false,
 			radioEcho: false,
 		});
@@ -401,12 +404,7 @@ export function calculateVoiceAudio(input: VoiceAudioInput): VoiceAudioResult {
 	} else if (!muffleEnabled) {
 		result.muffle = false;
 	}
-	if (
-		state.mod === 'NoS' &&
-		activeLobbySettings.nosFixerJammingLowpass === true &&
-		activeLobbySettings.nosFixerJammingVoiceBlock === false &&
-		(me.nosPlayer?.isJammed === true || other.nosPlayer?.isJammed === true)
-	) {
+	if (roleLowpass) {
 		result.muffle = { type: 'lowpass', frequency: 1200, q: Math.SQRT1_2 };
 	}
 

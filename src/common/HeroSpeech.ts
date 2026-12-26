@@ -16,8 +16,14 @@ export interface HeroSpeechPlayer {
 	recordStarted?: number;
 }
 export type SpeechPlatform = 'desktop' | 'web' | 'mobile';
-export function shouldRecogniseSpeech(local: boolean, host: boolean, platform?: SpeechPlatform): boolean {
-	return local || (host && (platform === 'web' || platform === 'mobile'));
+export function shouldRecogniseSpeech(
+	local: boolean,
+	host: boolean,
+	platform?: SpeechPlatform,
+	delegated = false
+): boolean {
+	if (local) return host || !delegated;
+	return host && (platform === 'web' || platform === 'mobile' || (platform === 'desktop' && delegated));
 }
 export function normaliseSpeech(text: string): string {
 	return text
@@ -28,13 +34,19 @@ export function normaliseSpeech(text: string): string {
 }
 export function heardForbiddenWord(text: unknown, words: readonly string[], final: boolean): boolean {
 	if (!final || typeof text !== 'string' || text.length > 4096) return false;
-	const normal = normaliseForbiddenSpeech(text);
+	const spelling = forbiddenSpelling(text);
+	const normal = expandLongVowels(spelling);
 	return words.some((word) => {
-		const forbidden = normaliseForbiddenSpeech(word);
-		return forbidden.length >= 2 && normal.includes(forbidden);
+		const forbidden = forbiddenSpelling(word);
+		// In そのうた, the preceding の would otherwise turn the initial う into お.
+		return forbidden.length >= 2 && (spelling.includes(forbidden) || normal.includes(expandLongVowels(forbidden)));
 	});
 }
-function normaliseForbiddenSpeech(text: string): string {
+function forbiddenSpelling(text: string): string {
+	// Keep standalone NG equivalent to its reading without matching the end of "song".
+	return normaliseSpeech(text).replace(/(^|[^a-z])ng(?=$|[^a-z])/g, '$1えぬじー');
+}
+function expandLongVowels(reading: string): string {
 	// SenseVoice can spell the same name as ジイル or ジール. Expand only
 	// kana prolonged marks, without fuzzy substitutions or changing hero words.
 	const groups = [
@@ -45,9 +57,6 @@ function normaliseForbiddenSpeech(text: string): string {
 		'ぉおこごそぞとどのほぼぽもょよろを',
 	];
 	let result = '';
-	// IME leaves this initialism as Latin letters. Keep its spoken reading
-	// equivalent, without rewriting letters inside English words such as song.
-	const reading = normaliseSpeech(text).replace(/(^|[^a-z])ng(?=$|[^a-z])/g, '$1えぬじー');
 	for (const c of reading) {
 		const previous = result.at(-1);
 		const vowel = (c === 'ー' || c === 'う') && previous ? groups.findIndex((group) => group.includes(previous)) : -1;
