@@ -172,7 +172,16 @@ const wav = sample
 			if (error.code !== 'ENOENT' || process.env.BCL_OBS_CAPTION_TEST_WAV) throw error;
 		})
 	: undefined;
-if (sharedSpeechState(model) === 'ready' && wav) {
+async function waitForCaptionLines(url, count, attempts) {
+	let lines = [];
+	for (let attempt = 0; lines.length < count && attempt < attempts; attempt++) {
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		lines = (await getCaptions(url)).lines;
+	}
+	return lines;
+}
+
+async function verifySharedSpeech(wav) {
 	const service = registerObsCaptions(
 		{
 			handle: (name, handler) => handlers.set(name, handler),
@@ -247,20 +256,12 @@ if (sharedSpeechState(model) === 'ready' && wav) {
 			let offset = 44;
 			for (; offset < Math.min(wav.length, 44 + 16 * 4096); offset += 4096) feedChunk(offset);
 			if (!process.env.BCL_OBS_CAPTION_TEST_WAV) {
-				let preview;
-				for (let attempt = 0; !preview && attempt < 75; attempt++) {
-					await new Promise((resolve) => setTimeout(resolve, 100));
-					[preview] = (await getCaptions(url)).lines;
-				}
+				const [preview] = await waitForCaptionLines(url, 1, 75);
 				assert.equal(preview?.name, speaker.name, 'long speech displays a preview before the rest arrives');
 			}
 			for (; offset < wav.length; offset += 4096) feedChunk(offset);
 			for (let i = 0; i < 4; i++) feed(new Float32Array(2048));
-			let lines = [];
-			for (let attempt = 0; lines.length < 2 && attempt < 50; attempt++) {
-				await new Promise((resolve) => setTimeout(resolve, 100));
-				lines = (await getCaptions(url)).lines;
-			}
+			const lines = await waitForCaptionLines(url, 2, 50);
 			assert.equal(lines.length, 2, 'overlapping speech from two inputs appears as separate captions');
 			for (const player of [speaker, localSpeaker]) {
 				const line = lines.find(({ name }) => name === player.name);
@@ -285,6 +286,10 @@ if (sharedSpeechState(model) === 'ready' && wav) {
 	} finally {
 		service.close();
 	}
+}
+
+if (sharedSpeechState(model) === 'ready' && wav) {
+	await verifySharedSpeech(wav);
 } else {
 	console.log('SKIP native recognition: shared model or Japanese WAV fixture is unavailable');
 }

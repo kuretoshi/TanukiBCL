@@ -51,14 +51,14 @@ function processSockets(pid: number): Set<string> {
 	const sockets = new Set<string>();
 	try {
 		const directory = `/proc/${pid}/fd`;
-		for (const fd of readdirSync(directory)) {
+		readdirSync(directory).forEach((fd) => {
 			try {
 				const inode = /^socket:\[(\d+)\]$/.exec(readlinkSync(join(directory, fd)))?.[1];
 				if (inode) sockets.add(inode);
 			} catch {
 				// The descriptor may close while it is being enumerated.
 			}
-		}
+		});
 	} catch {
 		// The process may have exited.
 	}

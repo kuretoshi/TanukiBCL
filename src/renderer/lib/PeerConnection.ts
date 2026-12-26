@@ -20,11 +20,15 @@ export interface PeerConnectionOptions {
 	initiator: boolean;
 	stream: MediaStream;
 	config: RTCConfiguration;
+	outboundAudioEnabled?: boolean;
 }
 
 export default class PeerConnection {
 	readonly initiator: boolean;
 	private pc: RTCPeerConnection;
+	private audioSender?: RTCRtpSender;
+	private outboundAudioTrack?: MediaStreamTrack;
+	private outboundAudioEnabled: boolean;
 	private dataChannel: RTCDataChannel | null = null;
 	private destroyed = false;
 	private remoteDescriptionSet = false;
@@ -34,11 +38,17 @@ export default class PeerConnection {
 	private signalQueue: Promise<void> = Promise.resolve();
 	private listeners: { [E in keyof PeerConnectionEvents]?: Listener<E>[] } = {};
 
-	constructor({ initiator, stream, config }: PeerConnectionOptions) {
+	constructor({ initiator, stream, config, outboundAudioEnabled = true }: PeerConnectionOptions) {
 		this.initiator = initiator;
 		this.pc = new RTCPeerConnection(config);
+		this.outboundAudioEnabled = outboundAudioEnabled;
 
-		stream.getTracks().forEach((track) => this.pc.addTrack(track, stream));
+		const audio = stream.getAudioTracks()[0];
+		if (audio) {
+			this.outboundAudioTrack = this.cloneAudioTrack(audio);
+			this.audioSender = this.pc.addTrack(this.outboundAudioTrack, stream);
+		}
+		for (const track of stream.getVideoTracks()) this.pc.addTrack(track, stream);
 
 		this.pc.onicecandidate = (event) => {
 			if (this.destroyed || !event.candidate) return;
@@ -163,11 +173,28 @@ export default class PeerConnection {
 		}
 	}
 
-	replaceAudioTrack(track: MediaStreamTrack): void {
-		if (this.destroyed) return;
-		const sender = this.pc.getSenders().find((candidate) => candidate.track?.kind === 'audio');
-		sender?.replaceTrack(track).catch((error) => {
-			if (!this.destroyed) console.warn('Failed to replace outgoing audio track:', error);
+	setOutboundAudioEnabled(enabled: boolean): void {
+		if (this.outboundAudioEnabled === enabled) return;
+		this.outboundAudioEnabled = enabled;
+		if (this.outboundAudioTrack) this.outboundAudioTrack.enabled = enabled;
+	}
+
+	private cloneAudioTrack(track: MediaStreamTrack): MediaStreamTrack {
+		// Each peer has its own gate. Control packets and audio frames can arrive in either order.
+		const outbound = track.clone();
+		outbound.enabled = this.outboundAudioEnabled;
+		return outbound;
+	}
+
+	replaceAudioTrack(track: MediaStreamTrack, enabled: boolean): void {
+		if (this.destroyed || !this.audioSender) return;
+		this.outboundAudioTrack?.stop();
+		this.outboundAudioEnabled = enabled;
+		const outbound = this.cloneAudioTrack(track);
+		this.outboundAudioTrack = outbound;
+		void this.audioSender.replaceTrack(outbound).catch((error: unknown) => {
+			if (!this.destroyed && this.outboundAudioTrack === outbound)
+				this.emit('error', error instanceof Error ? error : new Error(String(error)));
 		});
 	}
 
@@ -180,6 +207,8 @@ export default class PeerConnection {
 	destroy(): void {
 		if (this.destroyed) return;
 		this.destroyed = true;
+		this.outboundAudioTrack?.stop();
+		this.outboundAudioTrack = undefined;
 		this.listeners = {};
 		this.pendingCandidates = [];
 		this.pendingLocalCandidates = [];
