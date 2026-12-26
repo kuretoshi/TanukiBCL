@@ -1,7 +1,9 @@
 {
 	"settings": {
 		"app_layout": { "title": "画面レイアウト", "player_order": "プレイヤーの表示順", "standard": "デフォルト", "alive_above_ghosts": "生存者を上段、幽霊を下段", "survivors": "生存者", "afterlife": "霊界" },
-		"voice_effects": {"title": "ボイスエフェクト", "preview_title": "エフェクトテスト", "preview_target": "編集するエフェクト", "disguise_strength": "変装・キノコ混乱など", "snr_jumbo_strength": "ジャンボ", "snr_push_reverb_strength": "突き落とし", "nos_size_strength": "サイズ変化", "nos_rokurokubi_strength": "ろくろ首", "nos_berserker_strength": "バーサーカー", "nos_citrus_strength": "シトラス感染", "nos_rainbow_star_strength": "虹色スター", "common": "共通", "pitch": "音程", "pitch_help": "左で低く、右で高く。0で元の音程。", "reverb": "リバーブ（残響）", "echo": "エコー（繰り返し）", "tuning_help": "効果ごとに設定します。すべて0にすると原声になります。"},
+		"voice_effects": {
+			"auto_pitch": "声の高さを自動調整",
+			"timbre": "声質をそろえる強さ","title": "ボイスエフェクト", "preview_title": "エフェクトテスト", "preview_target": "編集するエフェクト", "disguise_strength": "変装・キノコ混乱など", "snr_jumbo_strength": "ジャンボ", "snr_push_reverb_strength": "突き落とし", "nos_size_strength": "サイズ変化", "nos_rokurokubi_strength": "ろくろ首", "nos_berserker_strength": "バーサーカー", "nos_citrus_strength": "シトラス感染", "nos_rainbow_star_strength": "虹色スター", "common": "共通", "pitch": "音程", "pitch_help": "左で低く、右で高く。0で元の音程。", "reverb": "リバーブ（残響）", "echo": "エコー（繰り返し）", "tuning_help": "効果ごとに設定します。すべて0にすると原声になります。"},
 		"title": "設定",
 		"language": "言語",
 		"warning": "よろしいですか？",

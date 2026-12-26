@@ -219,6 +219,8 @@ export const settingsStore = new Store<ISettings>({
 				type: 'object',
 				additionalProperties: false,
 				properties: {
+					autoPitch: { type: 'boolean' },
+					timbre: { type: 'number', minimum: 0, maximum: 100 },
 					pitch: { type: 'number', minimum: -100, maximum: 100 },
 					reverb: { type: 'number', minimum: 0, maximum: 100 },
 					echo: { type: 'number', minimum: 0, maximum: 100 },

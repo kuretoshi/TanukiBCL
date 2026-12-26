@@ -6,6 +6,8 @@ import {
 	BerserkerEffect,
 } from './berserkerEffect';
 import {
+	createAutoPitchEffect,
+	updateAutoPitchStrength,
 	createSourceFilterEffect,
 	disconnectProcessingEffect,
 	updateSourceFilterEffect,
@@ -72,7 +74,14 @@ export function createTunedVoiceEffect(context: AudioContext, bibiriPreview = fa
 			const previousPitch = effect.pitch,
 				previousBerserker = effect.berserker,
 				previousEcho = effect.echo;
-			if (tuning.pitch !== 0 && pitchReady) {
+			if (effect.pitch && !!effect.pitch.filter !== !!tuning.autoPitch) {
+				disconnectProcessingEffect(effect.pitch);
+				effect.pitch = undefined;
+			}
+			if (tuning.autoPitch && pitchReady) {
+				effect.pitch ??= createAutoPitchEffect(context);
+				updateAutoPitchStrength(effect.pitch, 100, tuning.timbre);
+			} else if (tuning.pitch !== 0 && pitchReady) {
 				effect.pitch ??= createSourceFilterEffect(context);
 				updateSourceFilterEffect(effect.pitch, { pitch: voicePitchRatio(tuning.pitch), formant: 1, squash: 0 });
 			} else if (effect.pitch) {

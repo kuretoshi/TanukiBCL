@@ -1,4 +1,5 @@
 import { disconnectBerserkerEffect, type BerserkerEffect } from './berserkerEffect';
+import { registerAutoPitchProcessor } from './autoPitchProcessor';
 import { registerSourceFilterProcessor } from './sourceFilterProcessor';
 import { disconnectVoiceDisguiseEffect, type VoiceDisguiseEffect } from '../voiceEffect';
 import type { TunedVoiceEffect } from './tunedVoiceEffect';
@@ -14,6 +15,7 @@ export interface SourceFilterEffect {
 	input: GainNode;
 	output: GainNode;
 	node: AudioWorkletNode;
+	filter?: BiquadFilterNode;
 	dry: GainNode;
 	wet: GainNode;
 }
@@ -24,7 +26,9 @@ export function prepareSourceFilter(context: BaseAudioContext): Promise<void> {
 	if (!ready) {
 		ready = (async () => {
 			const url = URL.createObjectURL(
-				new Blob([`(${registerSourceFilterProcessor.toString()})();`], { type: 'text/javascript' })
+				new Blob([`(${registerSourceFilterProcessor.toString()})();(${registerAutoPitchProcessor.toString()})();`], {
+					type: 'text/javascript',
+				})
 			);
 			try {
 				await context.audioWorklet.addModule(url);
@@ -35,6 +39,34 @@ export function prepareSourceFilter(context: BaseAudioContext): Promise<void> {
 		registrations.set(context, ready);
 	}
 	return ready;
+}
+
+export function createAutoPitchEffect(context: AudioContext, strength = 100, timbre = 70): SourceFilterEffect {
+	const input = context.createGain(),
+		output = context.createGain();
+	const wet = context.createGain(),
+		dry = context.createGain();
+	const filter = context.createBiquadFilter();
+	const node = new AudioWorkletNode(context, 'disguise-auto-pitch', {
+		channelCount: 2,
+		channelCountMode: 'clamped-max',
+	});
+	filter.type = 'bandpass';
+	filter.frequency.value = 1050;
+	filter.Q.value = 0.9;
+	input.connect(dry).connect(output);
+	input.connect(node).connect(filter).connect(wet).connect(output);
+	const effect: SourceFilterEffect = { kind: 'source-filter', input, output, dry, wet, node, filter };
+	updateAutoPitchStrength(effect, strength, timbre);
+	return effect;
+}
+
+export function updateAutoPitchStrength(effect: SourceFilterEffect, strength: number, timbre = 70) {
+	const amount = Math.min(100, Math.max(0, strength)) / 100;
+	effect.dry.gain.value = 1 - amount;
+	effect.wet.gain.value = amount * 1.45;
+	const param = effect.node.parameters.get('timbre');
+	if (param) param.value = Math.min(100, Math.max(0, timbre)) / 100;
 }
 
 export function createSourceFilterEffect(context: AudioContext): SourceFilterEffect {
@@ -84,6 +116,7 @@ export function disconnectProcessingEffect(effect: VoiceProcessingEffect) {
 		effect.node.port.close();
 		effect.input.disconnect();
 		effect.node.disconnect();
+		effect.filter?.disconnect();
 		effect.dry.disconnect();
 		effect.wet.disconnect();
 		effect.output.disconnect();

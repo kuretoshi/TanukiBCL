@@ -313,14 +313,20 @@ interface UseCanvasStylesParams {
 	lookLeft: boolean;
 	size: number;
 	borderColor: string;
-	paddingLeft: number;
+	scaleOutfit: boolean;
+}
+// Mod placements were calibrated on a 100px canvas. The player grid can resize
+// independently of the nominal size prop, so use the actual containing width.
+function layerLeft(props: UseCanvasStylesParams, left: string): string {
+	if (props.scaleOutfit) return `calc(${left === '0' ? '0%' : left.replace(/px$/, '%')} - 5.75%)`;
+	return `calc(${left} + ${Math.max(2, props.size / 40) / 2 - 7}px)`;
 }
 const useCanvasStyles = (props: UseCanvasStylesParams) => ({
 	base: {
 		width: '105%',
 		position: 'absolute',
 		top: '22%',
-		left: props.paddingLeft,
+		left: props.scaleOutfit ? '-7%' : -7,
 		zIndex: 6,
 	},
 	hat: {
@@ -328,7 +334,7 @@ const useCanvasStyles = (props: UseCanvasStylesParams) => ({
 		width: props.dementions.hat.width,
 		position: 'absolute',
 		top: `calc(22% + ${props.dementions.hat.top})`,
-		left: `calc(${props.dementions.hat.left} + ${Math.max(2, props.size / 40) / 2 + props.paddingLeft}px)`,
+		left: layerLeft(props, props.dementions.hat.left),
 		zIndex: 30,
 		display: props.isAlive ? 'block' : 'none',
 	},
@@ -337,7 +343,7 @@ const useCanvasStyles = (props: UseCanvasStylesParams) => ({
 		width: props.dementions.hat2.width,
 		position: 'absolute',
 		top: `calc(22% + ${props.dementions.hat2.top})`,
-		left: `calc(${props.dementions.hat2.left} + ${Math.max(2, props.size / 40) / 2 + props.paddingLeft}px)`,
+		left: layerLeft(props, props.dementions.hat2.left),
 		zIndex: 10,
 		display: props.isAlive ? 'block' : 'none',
 	},
@@ -346,7 +352,7 @@ const useCanvasStyles = (props: UseCanvasStylesParams) => ({
 		width: props.dementions.hatBack.width,
 		position: 'absolute',
 		top: `calc(22% + ${props.dementions.hatBack.top})`,
-		left: `calc(${props.dementions.hatBack.left} + ${Math.max(2, props.size / 40) / 2 + props.paddingLeft}px)`,
+		left: layerLeft(props, props.dementions.hatBack.left),
 		zIndex: 4,
 		display: props.isAlive ? 'block' : 'none',
 	},
@@ -355,7 +361,7 @@ const useCanvasStyles = (props: UseCanvasStylesParams) => ({
 		width: props.dementions.hat2Back.width,
 		position: 'absolute',
 		top: `calc(22% + ${props.dementions.hat2Back.top})`,
-		left: `calc(${props.dementions.hat2Back.left} + ${Math.max(2, props.size / 40) / 2 + props.paddingLeft}px)`,
+		left: layerLeft(props, props.dementions.hat2Back.left),
 		zIndex: 5,
 		display: props.isAlive ? 'block' : 'none',
 	},
@@ -364,7 +370,7 @@ const useCanvasStyles = (props: UseCanvasStylesParams) => ({
 		width: props.dementions.skin.width,
 		position: 'absolute',
 		top: `calc(22% + ${props.dementions.skin.top})`,
-		left: `calc(${props.dementions.skin.left} + ${Math.max(2, props.size / 40) / 2 + props.paddingLeft}px)`,
+		left: layerLeft(props, props.dementions.skin.left),
 		zIndex: 7,
 		display: props.isAlive ? 'block' : 'none',
 	},
@@ -373,7 +379,7 @@ const useCanvasStyles = (props: UseCanvasStylesParams) => ({
 		width: props.dementions.visor.width,
 		position: 'absolute',
 		top: `calc(22% + ${props.dementions.visor.top})`,
-		left: `calc(${props.dementions.visor.left} + ${Math.max(2, props.size / 40) / 2 + props.paddingLeft}px)`,
+		left: layerLeft(props, props.dementions.visor.left),
 		zIndex: 40,
 		display: props.isAlive ? 'block' : 'none',
 	},
@@ -382,7 +388,7 @@ const useCanvasStyles = (props: UseCanvasStylesParams) => ({
 		width: props.dementions.visor2.width,
 		position: 'absolute',
 		top: `calc(22% + ${props.dementions.visor2.top})`,
-		left: `calc(${props.dementions.visor2.left} + ${Math.max(2, props.size / 40) / 2 + props.paddingLeft}px)`,
+		left: layerLeft(props, props.dementions.visor2.left),
 		zIndex: 20,
 		display: props.isAlive ? 'block' : 'none',
 	},
@@ -478,7 +484,7 @@ const Canvas = React.memo(function Canvas({
 		lookLeft,
 		size,
 		borderColor,
-		paddingLeft: -7,
+		scaleOutfit: mod === 'SUPER_NEW_ROLES' || mod === 'NoS',
 	});
 	const onerror = (e: React.SyntheticEvent<HTMLImageElement>) => {
 		e.currentTarget.style.display = 'none';
@@ -496,8 +502,8 @@ const Canvas = React.memo(function Canvas({
 				maskImage: `url(${bodyMask})`,
 				WebkitMaskSize: '140% auto',
 				maskSize: '140% auto',
-				WebkitMaskPosition: `${-25 + Math.max(2, size / 40) / 2}px ${size * -0.3}px`,
-				maskPosition: `${-25 + Math.max(2, size / 40) / 2}px ${size * -0.3}px`,
+				WebkitMaskPosition: '-23.75cqw -30cqw',
+				maskPosition: '-23.75cqw -30cqw',
 				WebkitMaskRepeat: 'no-repeat',
 				maskRepeat: 'no-repeat',
 			}
@@ -574,6 +580,7 @@ const Canvas = React.memo(function Canvas({
 					sx={classes.avatar}
 					style={{
 						overflow: 'hidden',
+						containerType: bodyMask ? 'inline-size' : undefined,
 						position: 'absolute',
 						top: Math.max(2, size / 40) * -1,
 						left: Math.max(2, size / 40) * -1,
