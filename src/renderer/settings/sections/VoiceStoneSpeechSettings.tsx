@@ -49,8 +49,8 @@ export default function VoiceStoneSpeechSettings(): React.ReactElement {
 							: !local.runtimeInstalled
 								? 'Microsoft Visual C++ v14 Redistributable（x64）が未導入、または必要なファイルが不足しています。公式ページからx64版を導入後、「再確認」を押してください。'
 								: local.available
-									? 'PCは各自の端末、Web・モバイル参加者の分はホストが認識します。オフにすると従来の軽量方式を使います。'
-									: '共有モデルが未準備のため、従来の軽量ローカル認識を使用します。'}
+									? 'このPCで自分の声を認識します。オフにすると、このPCで軽量モデルを使います。ホストは未導入のPCとWeb・モバイルの音声も担当します。'
+									: '共有モデルが未導入の場合は、対応するホストに認識を任せます。自分がホストの場合や、引き受けを確認できない場合は、このPCで軽量モデルを使います。'}
 					</Typography>
 					{(error || local?.error) && (
 						<Typography role="alert" variant="body2" color="error" sx={{ fontSize: 13, lineHeight: 1.7 }}>

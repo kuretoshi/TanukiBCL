@@ -311,7 +311,7 @@ function Content() {
 											: '軽量モデル（Vosk）を使用'
 										: state.sharedSpeech.modelAvailable
 											? '共有モデルの実行環境を利用できません'
-											: '共有モデルが未導入です')
+											: '共有モデル未導入。対応ホストに任せ、引き受けがない場合はこの端末でVoskを使います。')
 								}
 								layout="below"
 								checked={state.sharedSpeech.enabled}

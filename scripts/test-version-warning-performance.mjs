@@ -112,7 +112,11 @@ function actor(text) {
 	controller.audio = { stop() {}, setLocalRadioPending() {} };
 	controller.mobileCosmetics = { reset() {} };
 	controller.obsSkinAssets = { reset() {} };
+	controller.obsDiscord = { setSnapshot() {} };
+	controller.obsOutfits = { reset() {} };
+	controller.publishDeckVoiceState = () => {};
 	controller.heldNosRadio = { clear() {} };
+	controller.updateRadioRecipients = () => {};
 	controller.unsubscribers = [];
 	controller.disableRemoteVoice = () => {};
 	controller.unwireConnection = () => {};

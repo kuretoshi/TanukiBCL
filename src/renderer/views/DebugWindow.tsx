@@ -8,7 +8,9 @@ import BugReportIcon from '@mui/icons-material/BugReport';
 import theme from '../lib/theme';
 import { ipcRenderer } from '../lib/electron-bridge';
 import { remoteGameStore, startRemoteGameStore, stopRemoteGameStore } from '../state/remoteGameStore';
-import { IpcSettingsMessages } from '../../common/ipc-messages';
+import { IpcMessages, IpcSettingsMessages } from '../../common/ipc-messages';
+import VoiceStoneRecognitionPanel from '../components/VoiceStoneRecognitionPanel';
+import type { VoiceStoneRecognitionSnapshot } from '../voice/voiceStoneRecognition';
 import { GameState } from '../../common/AmongUsState';
 import type { NosRadioReports } from './NosDebugPanel';
 import { modList } from '../../common/Mods';
@@ -59,6 +61,7 @@ function DebugWindow(): React.JSX.Element {
 	const { gameState } = useSyncExternalStore(remoteGameStore.subscribe, remoteGameStore.getSnapshot);
 	const players = gameState.players ?? [];
 	const [voice, setVoice] = useState<unknown>(null);
+	const [stone, setStone] = useState<VoiceStoneRecognitionSnapshot>();
 	const radioClientIds = (voice as { impostorRadioClientIds?: number[] } | null)?.impostorRadioClientIds;
 	const radioReports = (
 		voice as {
@@ -91,10 +94,13 @@ function DebugWindow(): React.JSX.Element {
 	};
 	useEffect(() => {
 		const onVoice = (_: unknown, value: unknown) => setVoice(value);
+		const onStone = (_: unknown, value: unknown) => setStone(value as VoiceStoneRecognitionSnapshot | undefined);
 		ipcRenderer.on(IpcSettingsMessages.NOTIFY_DEBUG_VOICE_CHANGED, onVoice);
+		ipcRenderer.on(IpcMessages.DEBUG_STONE_RECOGNITION, onStone);
 		startRemoteGameStore();
 		return () => {
 			ipcRenderer.off(IpcSettingsMessages.NOTIFY_DEBUG_VOICE_CHANGED, onVoice);
+			ipcRenderer.off(IpcMessages.DEBUG_STONE_RECOGNITION, onStone);
 			stopRemoteGameStore();
 		};
 	}, []);
@@ -172,6 +178,7 @@ function DebugWindow(): React.JSX.Element {
 						<Typography variant="caption" color="text.secondary" sx={{ px: 2 }}>
 							ゲーム・音声の状態を自動更新します。詳しい情報は下の項目を開いて確認できます。
 						</Typography>
+						{stone && <VoiceStoneRecognitionPanel snapshot={stone} />}
 						<PlayerRolePanel gameState={gameState} radioReports={radioReports} radioClientIds={radioClientIds} />
 						<Box sx={{ px: 2, pb: 2 }}>
 							{gameState.mod === 'NoS' && (

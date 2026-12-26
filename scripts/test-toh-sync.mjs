@@ -106,6 +106,7 @@ function actor(clientId) {
 	c.tohLobbyNames = {};
 	c.connectionUnsubscribers = [];
 	c.heldNosRadio = { clear() {} };
+	c.updateRadioRecipients = () => {};
 	c.connection = new Connection();
 	c.connection.peers = new Map();
 	c.connection.playerSocketIds = {};
@@ -120,6 +121,7 @@ function actor(clientId) {
 	c.connection.joinLobby = () => events.emit('lobbyReset');
 	c.connection.leaveLobby = () => events.emit('lobbyReset');
 	c.audio = { updateGameState() {}, setMaxDistance() {}, removePeer() {}, setJammed() {}, setLocalRadioPending() {}, setSpeechPlatform() {} };
+	c.audio.speechAnnouncement = () => ({});
 	c.emit = () => {};
 	for (const name of [
 		'unwireConnection',

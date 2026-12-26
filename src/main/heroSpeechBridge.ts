@@ -16,6 +16,8 @@ import { heardTransformation } from '../common/HeroSpeech';
 import { matchForbiddenSpeech } from './japaneseReading';
 import { hasTanukiAddon } from '../common/tanukiAddon';
 import { validStoneWord } from '../common/VoiceStoneSpeech';
+const maxClipAgeMs = 5000;
+const liveTimeoutMs = 18_000;
 interface Descriptor {
 	stoneDictionary?: VoiceStoneRoomDictionary;
 	unified?: boolean;
@@ -92,11 +94,18 @@ export function registerHeroSpeechBridge(
 	const localPending = new Map<string, AbortController>();
 	const localSubmitted = new Set<string>();
 	let localSession = '';
+	let routed: Set<number> | undefined;
 	const livePending = new Map<number, { controller: AbortController; jobs: HeroSpeechPlayer[] }>();
 	const liveHandled = new Set<string>();
 	const liveLastClip = new Map<number, number>();
 	const identity = (p: HeroSpeechPlayer) => JSON.stringify([p.playerId, p.kind, p.request, p.words]);
-	async function acceptForbidden(session: unknown, player: unknown, request: unknown, text: unknown): Promise<boolean> {
+	async function acceptForbidden(
+		session: unknown,
+		player: unknown,
+		request: unknown,
+		text: unknown,
+		signal?: AbortSignal
+	): Promise<boolean> {
 		const d = descriptor();
 		const job = d?.players.find(
 			(p) => p.kind === 'ng' && p.playerId === player && p.request === request && p.request > 0
@@ -113,6 +122,7 @@ export function registerHeroSpeechBridge(
 		if (!(await matchForbiddenSpeech(text, job.words, roomStoneDictionary(d.stoneDictionary)))) return false;
 		const live = descriptor();
 		if (
+			signal?.aborted ||
 			!live ||
 			live.token !== session ||
 			!permitted(player) ||
@@ -184,8 +194,9 @@ export function registerHeroSpeechBridge(
 			/* No armed hero or an in-progress heartbeat write. */
 		}
 	}
-	ipc.handle('NOS_HERO_SPEECH_STATE', (event) => {
+	ipc.handle('NOS_HERO_SPEECH_STATE', (event, routedPlayers?: number[]) => {
 		if (!isMainRenderer(event.sender.id)) return null;
+		routed = Array.isArray(routedPlayers) ? new Set(routedPlayers) : undefined;
 		localStoneWorker.idle();
 		const d = descriptor();
 		if (!d || localSession !== d.token || !localSpeechStatus().enabled) cancelLocal();
@@ -195,7 +206,10 @@ export function registerHeroSpeechBridge(
 			if (
 				!d?.players.some(
 					(p) =>
-						`${d.token}|${p.playerId}|${p.request}` === id && p.recognizer === 'local-neural' && p.expires > Date.now()
+						permitted(p.playerId) &&
+						`${d.token}|${p.playerId}|${p.request}` === id &&
+						p.recognizer === 'local-neural' &&
+						p.expires > Date.now()
 				)
 			) {
 				controller.abort();
@@ -220,6 +234,7 @@ export function registerHeroSpeechBridge(
 	});
 	ipc.on('NOS_HERO_SPEECH_STOP', (event) => {
 		if (!isMainRenderer(event.sender.id)) return;
+		routed = new Set();
 		cancelLocal();
 		localStoneWorker.close();
 	});
@@ -236,7 +251,7 @@ export function registerHeroSpeechBridge(
 				typeof player !== 'number' ||
 				typeof capturedAt !== 'number' ||
 				!Number.isSafeInteger(capturedAt) ||
-				Date.now() - capturedAt > 5000 ||
+				Date.now() - capturedAt > maxClipAgeMs ||
 				capturedAt > Date.now() + 100 ||
 				!(bytes instanceof Uint8Array) ||
 				!validStoneWav(bytes) ||
@@ -267,7 +282,10 @@ export function registerHeroSpeechBridge(
 			const controller = new AbortController(),
 				entry = { controller, jobs };
 			livePending.set(player, entry);
-			const timer = setTimeout(() => controller.abort(), 18000);
+			// The first real utterance loads SenseVoice. Only an NG job that stays
+			// active throughout startup can use the worker's full timeout.
+			const coldStart = !localStoneWorker.isWarm;
+			const timer = setTimeout(() => controller.abort(), liveTimeoutMs);
 			try {
 				const text = await localStoneWorker.transcribeText(bytes, controller.signal);
 				const live = descriptor();
@@ -276,20 +294,20 @@ export function registerHeroSpeechBridge(
 					controller.signal.aborted ||
 					!localSpeechStatus().enabled ||
 					!permitted(player) ||
-					live?.token !== session ||
-					Date.now() - capturedAt > 5000
+					live?.token !== session
 				)
 					return false;
 				let sent = false;
 				for (const job of jobs) {
+					const maxAge = coldStart && job.kind === 'ng' ? liveTimeoutMs : maxClipAgeMs;
+					if (Date.now() - capturedAt > maxAge || !live.players.some((p) => sameJob(job, p))) continue;
 					if (job.kind === 'ng') {
-						sent = (await acceptForbidden(session, player, job.request, text)) || sent;
+						sent = (await acceptForbidden(session, player, job.request, text, controller.signal)) || sent;
 						continue;
 					}
 					const key = identity(job);
 					if (
 						liveHandled.has(key) ||
-						!live.players.some((p) => sameJob(job, p)) ||
 						!heardTransformation(text, job.words, true, roomStoneDictionary(live.stoneDictionary))
 					)
 						continue;
@@ -408,6 +426,7 @@ export function registerHeroSpeechBridge(
 		}
 	});
 	function permitted(id: unknown): boolean {
+		if (typeof id !== 'number' || (routed && !routed.has(id))) return false;
 		const state = getContext().state;
 		return !!state && (state.isHost || state.players.some((p) => p.isLocal && p.id === id));
 	}

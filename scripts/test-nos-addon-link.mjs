@@ -39,7 +39,7 @@ async function server() {
 }
 function channels(now = Date.now()) {
 	return {
-		heroes: [{ playerId: 1, kind: 'super' }],
+		heroes: [{ playerId: 1, kind: 'super', lowpass: true }],
 		portable: [{ playerId: 1, extraRange: 4.5 }],
 		megaphones: [{ playerId: 2, energy: 0.5, range: 7, voiceEffect: true, shotId: 3, phase: 'charging' }],
 		dying: [{ playerId: 3, started: now - 1000, seconds: 5, range: 3, x: -2, y: 4, loop: true }],
@@ -123,7 +123,7 @@ try {
 		() => first.current(a.pid)?.channels.heroes.length && second.current(b.pid)?.channels.heroes.length,
 		tick
 	);
-	assert.equal(first.current(a.pid).channels.heroes[0].kind, 'super');
+	assert.deepEqual(first.current(a.pid).channels.heroes[0], { playerId: 1, kind: 'super', lowpass: true });
 	assert.equal(first.current(a.pid).channels.bits[0].stage, 5, '64bit stage crosses actual addon TCP');
 	assert.equal(first.current(a.pid).channels.ears[0].range, 4, 'ear state crosses actual addon TCP link');
 	assert.equal(first.current(a.pid).channels.parrots[0].birdId, 9, 'parrot state crosses actual addon TCP');

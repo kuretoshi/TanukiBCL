@@ -2,12 +2,14 @@ import { ILobbySettings } from '../../common/ISettings';
 import { IpcMessages, IpcSettingsMessages } from '../../common/ipc-messages';
 import { ipcRenderer } from '../lib/electron-bridge';
 import { voiceController } from '../voice/useVoiceController';
+import { voiceStoneRecognition } from '../voice/voiceStoneRecognition';
 import { gameStore } from './gameStore';
 
 let started = false;
 let windowsOpen = false;
 let unsubscribeGameStore: (() => void) | undefined;
 let unsubscribeVoice: (() => void) | undefined;
+let unsubscribeStone: (() => void) | undefined;
 let lastSentGameState: unknown;
 let lastSentPlayerColors: unknown;
 let lastSentActiveLobbySettings: ILobbySettings | null | undefined;
@@ -77,8 +79,13 @@ function sendDebugVoice(force = false): void {
 	lastSentDebugVoice = debugVoice;
 	ipcRenderer.send(IpcMessages.SEND_TO_SETTINGS, IpcSettingsMessages.NOTIFY_DEBUG_VOICE_CHANGED, debugVoice);
 }
+function sendStoneRecognition(): void {
+	ipcRenderer.send(IpcMessages.DEBUG_STONE_RECOGNITION, voiceStoneRecognition.getSnapshot());
+}
+
 function sendAll(): void {
 	if (!started) return;
+	if (unsubscribeStone) sendStoneRecognition();
 	sendDebugVoice(true);
 	sendGameState();
 	sendPlayerColors();
@@ -107,8 +114,15 @@ function onVoiceChanged(): void {
 	if (hostId !== lastSentHostId) sendHostId();
 }
 
-function onWindowPresence(_: unknown, present: unknown): void {
-	if (!started || windowsOpen === (present === true)) return;
+function onWindowPresence(_: unknown, present: unknown, debugPresent?: unknown): void {
+	if (!started) return;
+	if (debugPresent === true) {
+		unsubscribeStone ??= voiceStoneRecognition.subscribe(sendStoneRecognition);
+	} else {
+		unsubscribeStone?.();
+		unsubscribeStone = undefined;
+	}
+	if (windowsOpen === (present === true)) return;
 	windowsOpen = present === true;
 	if (windowsOpen) {
 		unsubscribeGameStore = gameStore.subscribe(onGameStoreChanged);

@@ -29,7 +29,11 @@ export function readTanukiAddonData(snapshot?: NosSnapshot | null): TanukiAddonS
 			range = (data >> 2) & 63,
 			active = (data & 0x100) !== 0;
 		if (hero === 3 || range > 60 || (!active && range !== 0)) return;
-		if (hero) result.heroes.push({ playerId: player.playerId, kind: hero === 1 ? 'super' : 'evil' });
+		if (hero) {
+			const entry: HeroTransformState = { playerId: player.playerId, kind: hero === 1 ? 'super' : 'evil' };
+			if (v2 && (data & (1 << 11)) !== 0) entry.lowpass = true;
+			result.heroes.push(entry);
+		}
 		if (active) result.portable.push({ playerId: player.playerId, extraRange: range / 2 });
 	}
 	return result;

@@ -41,9 +41,12 @@ async function load(entry, mocks = {}) {
 }
 
 const { IpcMessages, IpcSettingsMessages } = await load('src/common/ipc-messages.ts');
+const { voiceStoneRecognition: stone } = await load('src/renderer/voice/voiceStoneRecognition.ts');
 assert.ok(IpcMessages.REQUEST_SETTINGS_WINDOW_PRESENCE, 'The presence query channel must exist');
 assert.ok(IpcSettingsMessages.NOTIFY_WINDOW_PRESENCE, 'The presence notification channel must exist');
 const probe = {
+	stone,
+	stoneUpdates: [],
 	game: { gameState: { lobbyCode: 'FIRST', players: [], revision: 0 }, playerColors: [['red', 'dark-red']] },
 	voice: {
 		connected: true,
@@ -75,6 +78,8 @@ const probe = {
 };
 globalThis.__settingsWindowPresenceTest = probe;
 const bridge = await load('src/renderer/state/settingsWindowBridge.ts', {
+	'../voice/voiceStoneRecognition':
+		'export const voiceStoneRecognition = globalThis.__settingsWindowPresenceTest.stone;',
 	'./gameStore': `
     const p = globalThis.__settingsWindowPresenceTest;
     export const gameStore = {
@@ -98,6 +103,7 @@ const bridge = await load('src/renderer/state/settingsWindowBridge.ts', {
       off(channel, listener) { p.ipcListeners.get(channel)?.delete(listener); },
       send(channel, ...args) {
         if (channel === ${JSON.stringify(IpcMessages.SEND_TO_SETTINGS)}) p.publications.push(args);
+        else if (channel === ${JSON.stringify(IpcMessages.DEBUG_STONE_RECOGNITION)}) p.stoneUpdates.push(args[0]);
         else p.requests.push({ channel, args });
       },
       invoke() { throw new Error('Presence must use the ordered send/reply channel'); },
@@ -108,27 +114,29 @@ const bridge = await load('src/renderer/state/settingsWindowBridge.ts', {
 const mainSource = await readFile('src/main/ipc-handlers.ts', 'utf8');
 const mainAst = ts.createSourceFile('ipc-handlers.ts', mainSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const presenceState = mainAst.statements.find(
-	(node) => ts.isFunctionDeclaration(node) && node.name?.text === 'settingsWindowsOpen'
+	(node) => ts.isFunctionDeclaration(node) && node.name?.text === 'settingsWindowPresence'
 );
 assert.ok(presenceState, 'Production presence state function must be present');
 const helper = mainAst.statements.find(
 	(node) => ts.isFunctionDeclaration(node) && node.name?.text === 'notifySettingsWindowPresence'
 );
 assert.ok(helper, 'Production main helper must be present');
-let registration;
+const registrations = [];
 function findQuery(node) {
 	if (
 		ts.isCallExpression(node) &&
 		ts.isPropertyAccessExpression(node.expression) &&
 		node.expression.expression.getText(mainAst) === 'ipcMain' &&
 		node.expression.name.text === 'on' &&
-		node.arguments[0]?.getText(mainAst) === 'IpcMessages.REQUEST_SETTINGS_WINDOW_PRESENCE'
+		['IpcMessages.REQUEST_SETTINGS_WINDOW_PRESENCE', 'IpcMessages.DEBUG_STONE_RECOGNITION'].includes(
+			node.arguments[0]?.getText(mainAst)
+		)
 	)
-		registration = node;
+		registrations.push(node.getText(mainAst));
 	ts.forEachChild(node, findQuery);
 }
 findQuery(mainAst);
-assert.ok(registration, 'Production query listener must be registered');
+assert.equal(registrations.length, 2, 'Production presence and debug listeners must be registered');
 const pendingMessages = [];
 const queryListeners = new Map();
 function windowStub(name, destroyed = false) {
@@ -137,7 +145,7 @@ function windowStub(name, destroyed = false) {
 		isDestroyed: () => destroyed,
 		webContents: {
 			isDestroyed: () => destroyed,
-			send: (channel, ...args) => pendingMessages.push({ channel, args }),
+			send: (channel, ...args) => pendingMessages.push({ name, channel, args }),
 		},
 	};
 }
@@ -151,7 +159,7 @@ const main = vm.createContext({
 	ipcMain: { on: (channel, listener) => queryListeners.set(channel, listener) },
 });
 const extracted = ts.transpileModule(
-	`${presenceState.getText(mainAst)}\n${helper.getText(mainAst)}\n${registration.getText(mainAst)};`,
+	`${presenceState.getText(mainAst)}\n${helper.getText(mainAst)}\n${registrations.join(';\n')};`,
 	{
 		compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 	}
@@ -276,11 +284,42 @@ try {
 	}
 
 	// A second receiver relies on its normal init request even while presence remains true.
+	stone.begin('test', 1, 1, 'vosk');
+	stone.result('test', 1, 1, 'vosk', 'ねこです', 'ねこ');
+	assert.deepEqual(probe.stoneUpdates, [], 'Settings alone must not trigger transcript IPC');
 	mainGlobals.debugWindow = windowStub('debug');
 	presence();
 	before = probe.publications.length;
 	emit(IpcSettingsMessages.REQUEST_INITVALUES);
 	expectFullSync(before);
+	assert.deepEqual(probe.stoneUpdates.splice(0), [stone.getSnapshot()], 'Opening debug retrieves the latest result');
+	assert.ok(
+		!JSON.stringify(probe.publications).includes('ねこです'),
+		'The shared settings stream excludes transcripts'
+	);
+	const forwardStone = queryListeners.get(IpcMessages.DEBUG_STONE_RECOGNITION);
+	forwardStone({ sender: mainGlobals.settingsWindow.webContents }, stone.getSnapshot());
+	assert.equal(pendingMessages.length, 0, 'Only the main renderer can publish a result');
+	forwardStone({ sender: mainGlobals.mainWindow.webContents }, stone.getSnapshot());
+	assert.deepEqual(pendingMessages.splice(0), [
+		{ name: 'debug', channel: IpcMessages.DEBUG_STONE_RECOGNITION, args: [stone.getSnapshot()] },
+	]);
+	stone.clear();
+	assert.deepEqual(probe.stoneUpdates.splice(0), [undefined], 'Clearing the local result also clears debug');
+	mainGlobals.debugWindow = null;
+	presence();
+	stone.begin('test', 1, 2, 'sensevoice');
+	assert.equal(probe.stoneUpdates.length, 0, 'Closing debug stops updates even with settings open');
+	mainGlobals.debugWindow = windowStub('reopened debug');
+	presence();
+	emit(IpcSettingsMessages.REQUEST_INITVALUES);
+	assert.deepEqual(probe.stoneUpdates.splice(0), [stone.getSnapshot()]);
+	stone.result('test', 1, 2, 'sensevoice', '次の録音', '次');
+	assert.deepEqual(
+		probe.stoneUpdates.splice(0),
+		[stone.getSnapshot()],
+		'New results arrive once without voice changes'
+	);
 	mainGlobals.settingsWindow = null;
 	presence();
 	expectSubscriptions(1);

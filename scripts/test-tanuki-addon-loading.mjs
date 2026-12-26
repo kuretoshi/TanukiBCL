@@ -83,6 +83,8 @@ const io = [],
 	sockets = [];
 globalThis.tanukiIo = { io, sockets, file: '' };
 const mainMocks = {
+	localStoneSpeech: `export function localSpeechStatus() { return { enabled: false, available: false }; }
+		export const localStoneWorker = { idle() {}, close() {} };`,
 	'node:fs/promises': `
 		import { readFileSync } from 'node:fs';
 		export async function open(path) {
@@ -98,6 +100,8 @@ const mainMocks = {
 			};
 		}`,
 	'node:fs': `
+		export function readdirSync() { return []; }
+		export function readlinkSync() { return ''; }
 		export function existsSync(p) { globalThis.tanukiIo.io.push(p); return true; }
 		export function statSync(p) { globalThis.tanukiIo.io.push(p); return { size: 100 }; }
 		export function readFileSync(p) {
@@ -254,7 +258,7 @@ globalThis.Audio = class {
 };
 globalThis.window = { electron: { ipcRenderer: globalThis.tanukiIpc, shell: {}, platform: 'win32' } };
 const audioMocks = {
-	'electron-bridge': 'export const ipcRenderer = globalThis.tanukiIpc;',
+	'electron-bridge': 'export const ipcRenderer = globalThis.tanukiIpc; export const platform = "win32";',
 	SettingsStore: 'export default { store: globalThis.tanukiSettings };',
 	captureMicrophone:
 		'export async function captureMicrophone() { return { stream: globalThis.tanukiStream, usedDefault: false }; }',

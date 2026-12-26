@@ -950,9 +950,15 @@ export class AudioController extends TypedEmitter<AudioControllerEvents> {
 		}
 	}
 
-	setSpeechPlatform(peerId: string, platform: unknown): void {
+	get speechRouteChanged(): boolean {
+		return this.heroSpeech?.routeChanged ?? false;
+	}
+	speechAnnouncement() {
+		return this.heroSpeech?.announcement();
+	}
+	setSpeechPlatform(peerId: string, platform: unknown, clientId?: number, data?: Record<string, unknown>): void {
 		this.speechPlatforms.set(peerId, platform);
-		this.heroSpeech?.setPeerPlatform(peerId, platform);
+		this.heroSpeech?.setPeerPlatform(peerId, platform, clientId, data);
 	}
 	setPeerGain(peerId: string, gain: number, player?: Player): void {
 		const peer = this.peers.get(peerId);

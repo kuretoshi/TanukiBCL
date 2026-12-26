@@ -12,8 +12,13 @@ export async function matchForbiddenSpeech(
 	dictionary: VoiceStoneDictionary = emptyStoneDictionary
 ): Promise<boolean> {
 	if (typeof text !== 'string' || text.length > 4096 || words.length < 1 || words.length > 3) return false;
-	const texts = [text, ...words].map((value) => normaliseSpeech(applySpeechDictionary(value, dictionary, true)));
-	if (!texts.some((t) => /[\p{Script=Han}々〆]/u.test(t))) return heardForbiddenWord(texts[0], texts.slice(1), true);
+	// A compound or a contextual IME reading can conceal an exact hit in the original sentence.
+	if (heardForbiddenWord(text, words, true)) return true;
+	const texts = [text, ...words].map((value) =>
+		normaliseSpeech(dictionary.entries.length ? applySpeechDictionary(value, dictionary, true) : value)
+	);
+	if (dictionary.entries.length && heardForbiddenWord(texts[0], texts.slice(1), true)) return true;
+	if (!texts.some((t) => /[\p{Script=Han}々〆]/u.test(t))) return false;
 	if (process.platform !== 'win32') return false;
 	if (pending < 4) pending++;
 	else {

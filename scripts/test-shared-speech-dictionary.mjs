@@ -10,6 +10,12 @@ assert.equal(apply('しょうゆと醤油',dictionary,true),'しょうゆとし�
 assert.equal(await ng('いまからしょーゆです',['醤油'],dictionary),true);
 assert.equal(await ng('いまから醤油です',['しょうゆ'],dictionary),true);
 assert.equal(await ng('しおです',['醤油'],dictionary),false);
+const compound=parse({schema:1,entries:[{word:'緊急会議',readings:['ぼたん']}]});
+assert.equal(await ng('今から緊急会議を開きます',['会議'],compound),true,'A longer dictionary entry must not conceal a literal NG word');
+assert.equal(await ng('今からぼたんを押します',['緊急会議'],compound),true,'Other kanji must not interfere with a registered reading');
+assert.equal(await ng('そのうたがいい',['うた']),true,'Do not fold the first vowel into the preceding word');
+assert.equal(await ng('そのうしがいい',['うた']),false);
+assert.equal(await ng('あ'.repeat(4095)+'タスク',['タスク']),false,'The direct match still checks the transcript limit');
 assert.equal(hero('へんちん',[],true,dictionary),true);
 assert.equal(hero('ちゃくそう',['蒸着'],true,dictionary),true);
 assert.equal(hero('ショウニンデス',['承認'],true,dictionary),true,'Voice authentication uses same matcher');

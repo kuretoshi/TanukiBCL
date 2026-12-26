@@ -168,21 +168,23 @@ async function submitInquiry(inquiry: InquiryPayload) {
 	return result.issue_url;
 }
 
-function settingsWindowsOpen(): boolean {
-	return [global.settingsWindow, global.debugWindow, global.speechDictionaryWindow].some(
-		(window) => window && !window.isDestroyed()
-	);
+function settingsWindowPresence(): [anyOpen: boolean, debugOpen: boolean] {
+	const debugOpen = !!global.debugWindow && !global.debugWindow.isDestroyed();
+	const anyOpen =
+		debugOpen ||
+		[global.settingsWindow, global.speechDictionaryWindow].some((window) => window && !window.isDestroyed());
+	return [anyOpen, debugOpen];
 }
 
 export function notifySettingsWindowPresence(): void {
 	if (global.mainWindow && !global.mainWindow.isDestroyed())
-		global.mainWindow.webContents.send(IpcSettingsMessages.NOTIFY_WINDOW_PRESENCE, settingsWindowsOpen());
+		global.mainWindow.webContents.send(IpcSettingsMessages.NOTIFY_WINDOW_PRESENCE, ...settingsWindowPresence());
 }
 
 // Listeners are fire and forget, they do not have "responses" or return values
 export const initializeIpcListeners = (): void => {
 	ipcMain.on(IpcMessages.REQUEST_SETTINGS_WINDOW_PRESENCE, (event) => {
-		event.reply(IpcSettingsMessages.NOTIFY_WINDOW_PRESENCE, settingsWindowsOpen());
+		event.reply(IpcSettingsMessages.NOTIFY_WINDOW_PRESENCE, ...settingsWindowPresence());
 	});
 	ipcMain.on(IpcMessages.SHOW_ERROR_DIALOG, (e, opts: { title: string; content: string }) => {
 		if (typeof opts === 'object' && opts && typeof opts.title === 'string' && typeof opts.content === 'string') {
@@ -222,6 +224,13 @@ export const initializeIpcListeners = (): void => {
 		} catch {
 			/*empty*/
 		}
+	});
+
+	// Transcripts are private to the debug window, never part of the shared settings or overlay state.
+	ipcMain.on(IpcMessages.DEBUG_STONE_RECOGNITION, (event, snapshot: unknown) => {
+		const debug = global.debugWindow;
+		if (event.sender !== global.mainWindow?.webContents || !debug || debug.isDestroyed()) return;
+		debug.webContents.send(IpcMessages.DEBUG_STONE_RECOGNITION, snapshot);
 	});
 
 	ipcMain.on(IpcMessages.SEND_TO_SETTINGS, (_, event: IpcSettingsMessages, ...args: unknown[]) => {

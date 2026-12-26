@@ -13,7 +13,6 @@ import Mic from '@mui/icons-material/Mic';
 import MicOff from '@mui/icons-material/MicOff';
 
 import Avatar from '../components/Avatar';
-import VoiceStoneRecognitionPanel from '../components/VoiceStoneRecognitionPanel';
 import Footer from '../components/Footer';
 import SupportLink from '../components/SupportLink';
 import { GameStateContext, SettingsContext } from '../state/contexts';
@@ -331,7 +330,6 @@ const VoiceView: React.FC<VoiceProps> = function ({ t, error: initialError }: Vo
 							</Box>
 						)}
 						<Divider />
-						<VoiceStoneRecognitionPanel />
 						{!isLiteRuntime() && displayedLobbyCode === 'MENU' && (
 							<Box sx={classes.top}>
 								<Button

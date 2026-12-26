@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { build } from 'esbuild';
 import { mkdtemp, readFile, writeFile, rm, unlink, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,6 +13,7 @@ try {
 	previous = await readFile(preference);
 } catch {}
 let worker;
+let changedPreference = false;
 function wavePcm(buffer) {
 	let at = 12;
 	while (at + 8 <= buffer.length) {
@@ -45,7 +47,10 @@ try {
 	worker = localStoneWorker;
 	assert(localSpeechStatus().available);
 	if (!previous) assert(localSpeechStatus().enabled, 'Prepared shared model is the default');
-	assert(setLocalSpeech(true));
+	if (!localSpeechStatus().enabled) {
+		assert(setLocalSpeech(true));
+		changedPreference = true;
+	}
 	const audio = await readFile(join(root, '../evaluation/Microsoft_Haruka_Desktop-0.wav'));
 	const pcm = wavePcm(audio);
 	const common = result.outputFiles.find((f) => f.path.includes('VoiceStoneAudio'));
@@ -57,21 +62,16 @@ try {
 		Float32Array.from({ length: pcm.length / 2 }, (_, i) => pcm.readInt16LE(i * 2) / 32768),
 		16000
 	);
-	assert.equal(await worker.transcribe(capture.wav(), 8, AbortSignal.timeout(18000)), 'インポスター');
-	const pid = worker.child.pid;
-	assert.deepEqual(
-		await Promise.all(Array.from({ length: 4 }, () => worker.transcribe(capture.wav(), 8, AbortSignal.timeout(18000)))),
-		Array(4).fill('インポスター')
-	);
-	assert.equal(worker.child.pid, pid, 'One native worker serves concurrent role requests');
 	const policyFile = result.outputFiles.find((f) => f.path.includes('HeroSpeech'));
 	const policyPath = join(dir, 'policy.mjs');
 	await writeFile(policyPath, policyFile.contents);
 	const { heardTransformation, heardForbiddenWord } = await import(pathToFileURL(policyPath));
+	let pid;
+	assert.equal(worker.isWarm, false);
 	for (const [file, kind, words] of [
+		['Microsoft_Haruka_Desktop-5.wav', 'ng', ['インポスター']],
 		['Microsoft_Haruka_Desktop-6.wav', 'hero', ['変身']],
 		['Microsoft_Haruka_Desktop-3.wav', 'ng', ['タスク']],
-		['Microsoft_Haruka_Desktop-5.wav', 'ng', ['インポスター']],
 	]) {
 		const raw = wavePcm(await readFile(join(root, '../evaluation', file))),
 			capture = new StonePcm();
@@ -79,11 +79,37 @@ try {
 			Float32Array.from({ length: raw.length / 2 }, (_, i) => raw.readInt16LE(i * 2) / 32768),
 			16000
 		);
-		const transcript = await worker.transcribeText(capture.wav(), AbortSignal.timeout(18000));
+		const pending = worker.transcribeText(capture.wav(), AbortSignal.timeout(18000));
+		worker.idle();
+		const transcript = await pending;
+		assert.equal(worker.isWarm, true);
+		pid ??= worker.child.pid;
+		assert.equal(worker.child.pid, pid);
 		assert(
 			kind === 'hero' ? heardTransformation(transcript, words, true) : heardForbiddenWord(transcript, words, true),
 			`shared ${kind} recognition: ${file}: ${JSON.stringify(transcript)}`
 		);
+	}
+	assert.equal(await worker.transcribe(capture.wav(), 8, AbortSignal.timeout(18000)), 'インポスター');
+	assert.deepEqual(
+		await Promise.all(Array.from({ length: 4 }, () => worker.transcribe(capture.wav(), 8, AbortSignal.timeout(18000)))),
+		Array(4).fill('インポスター')
+	);
+	assert.equal(worker.child.pid, pid, 'One native worker serves concurrent role requests');
+	if (process.env.BCL_EXPECT_OBS_JA === '1') {
+		// Held-out caption example. The base model can transcribe ベント as 弁ン当 here.
+		assert.equal(worker.child.spawnargs.at(-1), join(root, '../../ObsCaptions/ja-v1'));
+		const request = { voice: 'Microsoft Sayaka', rate: 1, text: '今の人はベントに入りましたか' };
+		const input = JSON.stringify(request).replace(/[^\x00-\x7f]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+		const audio = execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', 'scripts/obs-ja/synthesize.ps1'], {
+			input: input + '\n', encoding: 'utf8', windowsHide: true,
+		});
+		const raw = Buffer.from(audio.trim(), 'base64');
+		const phrase = new StonePcm();
+		phrase.append(Float32Array.from({ length: raw.length / 2 }, (_, i) => raw.readInt16LE(i * 2) / 32768), 16000);
+		const transcript = await worker.transcribeText(phrase.wav(), AbortSignal.timeout(18000));
+		assert(heardForbiddenWord(transcript, ['ベント'], true), 'Japanese caption adaptation preserves the NG word inside a sentence');
+		assert(!heardForbiddenWord(transcript, ['タスク'], true));
 	}
 	assert.equal(worker.child.pid, pid, 'Stone, hero and NG share the same native model instance');
 	const abort = new AbortController();
@@ -94,7 +120,9 @@ try {
 	);
 } finally {
 	worker?.close();
-	if (previous) await writeFile(preference, previous);
-	else await unlink(preference).catch(() => {});
+	if (changedPreference) {
+		if (previous) await writeFile(preference, previous);
+		else await unlink(preference).catch(() => {});
+	}
 	await rm(dir, { recursive: true, force: true });
 }

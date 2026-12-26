@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import process from 'node:process';
 import console from 'node:console';
@@ -20,10 +20,21 @@ try {
 	const { GameState } = await load(`${commonRoot}/AmongUsState.ts`, 'states');
 	const { validHeroTransform, isHeroTransformed } = await load(`${commonRoot}/HeroTransformState.ts`, 'policy');
 	const { selectVoiceEffect } = await load(rules, 'effects');
+	const { calculateVoiceAudio } = await load(join(dirname(rules), 'spatialAudio.ts'), 'spatial');
 	const { readHeroTransformState } = await load('src/main/heroTransformState.ts', 'reader');
 	const me = { id: 1, name: 'listener' };
 	const speaker = { id: 2, name: 'original', appearanceName: 'transformed' };
 	const state = { mod: 'NoS', nosAddonIds: ['tanuki.bcl.roles'], gameState: GameState.TASKS, players: [me, speaker] };
+	const listen = (game, other = speaker) =>
+		calculateVoiceAudio({
+			state: game,
+			me: { ...me, x: 0, y: 0, clientId: 1, isLocal: true },
+			other: { ...other, x: 1, y: 0, clientId: 2 },
+			settings: { enableSpatialAudio: true },
+			activeLobbySettings: {},
+			maxDistance: 5.32,
+			impostorRadioClientId: -1,
+		});
 	const select = (game = state, other = speaker) =>
 		selectVoiceEffect(game, { voiceEffectStrength: 100 }, { voiceEffectEnabled: true }, me, other, -1);
 	assert.deepEqual(
@@ -36,6 +47,21 @@ try {
 		assert(validHeroTransform(entry));
 		const transformed = { ...state, nosHeroTransforms: [entry] };
 		assert(isHeroTransformed(transformed, 2));
+		const normal = listen(transformed);
+		assert.equal(normal.muffle, false);
+		assert.equal(normal.gain, 1);
+		const filtered = { ...state, nosHeroTransforms: [{ ...entry, lowpass: true }] };
+		assert.deepEqual(listen(filtered), {
+			...normal,
+			muffle: { type: 'lowpass', frequency: 1200, q: Math.SQRT1_2 },
+		});
+		assert.equal(select(filtered), null, 'low-pass does not add a disguise pitch effect');
+		assert.equal(listen({ ...state, nosHeroTransforms: [{ ...entry, lowpass: false }] }).muffle, false);
+		assert.equal(listen(filtered, { ...speaker, id: 3 }).muffle, false);
+		assert.equal(listen({ ...filtered, gameState: GameState.DISCUSSION }).muffle, false);
+		assert.equal(listen({ ...filtered, nosAddonIds: [] }).muffle, false);
+		assert.equal(listen({ ...filtered, nosHeroTransforms: [] }).muffle, false);
+		assert(!validHeroTransform({ ...entry, lowpass: 'false' }));
 		assert.equal(select(transformed), null, `${kind} costume keeps normal voice`);
 		assert.equal(select({ ...transformed, nosHeroTransforms: [] }).id, 'disguise', 'end clears exemption');
 		assert.equal(select({ ...transformed, nosHeroTransforms: [{ playerId: 3, kind }] }).id, 'disguise');
@@ -56,7 +82,7 @@ try {
 		{ id: 'nosVoiceJamming', tuning: { pitch: -100, reverb: 0, echo: 0 } }
 	);
 	const path = join(directory, 'transforms.json');
-	const envelope = { protocol: 1, pid: 123, unixMs: 10000, players: [{ playerId: 2, kind: 'super' }] };
+	const envelope = { protocol: 1, pid: 123, unixMs: 10000, players: [{ playerId: 2, kind: 'super', lowpass: true }] };
 	await writeFile(path, JSON.stringify(envelope));
 	assert.deepEqual(readHeroTransformState(123, 10000, path), envelope.players);
 	assert.deepEqual(readHeroTransformState(124, 10000, path), [], 'separate game process');
@@ -73,7 +99,7 @@ try {
 		assert.deepEqual(readHeroTransformState(123, 10000, path), []);
 	}
 	console.log(
-		'PASS Hero costumes: both transformations preserve normal voice; ordinary disguise and Jamminger retained; PID/heartbeat/cleanup guards'
+		'PASS Hero costumes: both heroes support optional low-pass and retain normal gain; ordinary disguise and Jamminger retained; PID/heartbeat/cleanup guards'
 	);
 	if (process.env.TANUKI_HERO_LIVE_PID) {
 		const live = readHeroTransformState(Number(process.env.TANUKI_HERO_LIVE_PID));

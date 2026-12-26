@@ -756,7 +756,7 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 			)
 				return;
 			this.peerVersions[peerId] = data.version;
-			this.audio.setSpeechPlatform(peerId, data.platform);
+			this.audio.setSpeechPlatform(peerId, data.platform, senderClientId, data);
 			this.updateVersionWarning();
 			return;
 		}
@@ -1052,13 +1052,14 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 			this.versionSentAt = 0;
 			this.versionSession = versionSession;
 		}
-		if (!inactive && Date.now() - this.versionSentAt >= 3000) {
+		if (!inactive && (Date.now() - this.versionSentAt >= 3000 || this.audio.speechRouteChanged)) {
 			this.connection.broadcast(
 				JSON.stringify({
 					type: 'app-version',
 					lobbyCode: state.lobbyCode,
 					version: packageJson.version,
 					platform: 'desktop',
+					...this.audio.speechAnnouncement(),
 				})
 			);
 			this.versionSentAt = Date.now();

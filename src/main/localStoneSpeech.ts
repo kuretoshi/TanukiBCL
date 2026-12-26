@@ -67,6 +67,10 @@ class LocalStoneWorker {
 	private child?: ChildProcessWithoutNullStreams;
 	private buffer = '';
 	private lastUsed = 0;
+	private warm = false;
+	get isWarm(): boolean {
+		return this.warm;
+	}
 	private pending = new Map<
 		string,
 		{
@@ -123,6 +127,8 @@ class LocalStoneWorker {
 			clearTimeout(request.timer);
 			this.pending.delete(result.id);
 			error = result.error ? '高精度ローカル認識に失敗しました。モデルを確認してください。' : '';
+			// Silence can return before the native worker has loaded SenseVoice.
+			if (!result.error && typeof result.text === 'string' && result.text.length) this.warm = true;
 			if (result.error && this.adapted) {
 				this.useBase = true;
 				this.close();
@@ -201,6 +207,7 @@ class LocalStoneWorker {
 	private stop(child: ChildProcessWithoutNullStreams): void {
 		if (child !== this.child) return;
 		this.child = undefined;
+		this.warm = false;
 		this.buffer = '';
 		child.kill();
 		for (const p of this.pending.values()) {
@@ -210,7 +217,9 @@ class LocalStoneWorker {
 		this.pending.clear();
 	}
 	idle(): void {
-		if (this.pending.size === 0 && Date.now() - this.lastUsed > 30000) this.close();
+		// Before spawn, the first request may still be awaiting japaneseSpeechRoot().
+		// Only an existing process can be idle. Explicit close still cancels preparation.
+		if (this.child && this.pending.size === 0 && Date.now() - this.lastUsed > 30000) this.close();
 	}
 	close(): void {
 		this.generation++;

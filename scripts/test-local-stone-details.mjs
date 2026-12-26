@@ -106,6 +106,19 @@ try {
 		return pending;
 	}
 	const signal = () => AbortSignal.timeout(18000);
+	const stopped = worker.transcribeText(wav, signal());
+	worker.close();
+	assert.equal(await stopped, undefined, 'Explicit shutdown still cancels model preparation');
+	assert.equal(requests.length, 0);
+	// The renderer polls the bridge while the asynchronous model check is still running.
+	const opening = worker.transcribeText(wav, signal());
+	worker.idle();
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(requests.length, 1, 'An idle poll during preparation cannot drop the first utterance');
+	assert.equal(worker.isWarm, false);
+	children[0].stdout.emit('data', JSON.stringify({ id: requests[0].id, text: '' }) + '\n');
+	assert.equal(await opening, '');
+	assert.equal(worker.isWarm, false, 'Silence may only load VAD, not the recognizer');
 	assert.deepEqual(
 		await respond(() => worker.transcribeStone(wav, 8, signal()), {
 			text: 'インポスターがいました',
@@ -113,6 +126,7 @@ try {
 		}),
 		{ text: 'インポスターがいました', word: 'インポスターがい' }
 	);
+	assert.equal(worker.isWarm, true, 'The first transcript confirms model startup');
 	assert.deepEqual(await respond(() => worker.transcribeStone(wav, 8, signal()), { text: 'えー、あの' }), {
 		text: 'えー、あの',
 		word: 'えーあの',
@@ -144,6 +158,7 @@ try {
 		undefined
 	);
 	assert.equal(children.length, 1, 'Details and legacy methods reuse one native model process');
+	assert.equal(worker.isWarm, false, 'A replacement worker starts cold');
 	assert.equal(children[0].model, 'fixture-ja-v1', 'Role recognition uses the trained model');
 	assert.equal(await respond(() => worker.transcribeText(wav, signal()), { text: '変身' }), '変身');
 	assert.equal(children.length, 2);

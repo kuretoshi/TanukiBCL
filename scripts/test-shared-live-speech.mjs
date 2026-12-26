@@ -52,6 +52,7 @@ try {
 		profile;
 	globalThis.__live = {
 		status: { enabled: true },
+		isWarm: false,
 		get profile() {
 			return profile;
 		},
@@ -64,14 +65,17 @@ try {
 	const mock = {
 		name: 'native-mock',
 		setup(b) {
-			b.onResolve({ filter: /\.\/japaneseReading$/ }, () => ({ path: 'reading', namespace: 'reading' }));
-			b.onLoad({ filter: /.*/, namespace: 'reading' }, () => ({contents: `import {heardForbiddenWord} from ${JSON.stringify(join(process.cwd(),'src/common/HeroSpeech.ts').replaceAll('\\','/'))}; export const matchForbiddenSpeech=async(text,words)=>heardForbiddenWord(text,words,true);`, resolveDir: process.cwd()}));
+			// Exercise the production matcher even when the Windows reading helper is unavailable.
+			b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'no-ime' }));
+			b.onLoad({ filter: /.*/, namespace: 'no-ime' }, () => ({
+				contents: 'export const app={getAppPath(){throw Error("No IME")}};',
+			}));
 			b.onResolve({ filter: /\.\/localStoneSpeech$/ }, () => ({ path: 'local', namespace: 'mock' }));
 			b.onResolve({ filter: /\.\/nosAddonLink$/ }, () => ({ path: 'link', namespace: 'mock' }));
 			b.onLoad({ filter: /.*/, namespace: 'mock' }, ({ path }) => ({
 				contents:
 					path === 'local'
-						? 'export const localSpeechStatus=()=>globalThis.__live.status;export const localStoneWorker={idle(){},close(){},transcribeText:(...a)=>globalThis.__live.transcribeText(...a)}'
+						? 'export const localSpeechStatus=()=>globalThis.__live.status;export const localStoneWorker={get isWarm(){return globalThis.__live.isWarm},idle(){},close(){},transcribeText:(...a)=>globalThis.__live.transcribeText(...a)}'
 						: 'export const nosAddonLink={current:()=>globalThis.__live.profile,endpoint:()=>1234,sendCommand:(pid,kind,fields)=>{globalThis.__live.sent.push({pid,kind,fields});return true}}',
 			}));
 		},
@@ -146,6 +150,13 @@ try {
 	await changed;
 	assert.equal(sent.length, 2, 'a late result cannot use replaced words');
 	now++;
+	const handedOff = transcribe([{ kind: 'hero', request: 3 }]);
+	handlers.get('NOS_HERO_SPEECH_STATE')(event, []);
+	resolve('闇落ち');
+	assert.equal(await handedOff, false, 'handoff cancels the old recognizer even when the job is unchanged');
+	assert.equal(sent.length, 2);
+	poll();
+	now++;
 	const absent = transcribe([{ kind: 'hero', request: 3 }]);
 	context.state.nosAddonIds = [];
 	poll();
@@ -180,6 +191,40 @@ try {
 		assert.equal(await result, i < 2, 'shared-model NG initialism uses its Japanese pronunciation');
 		assert.equal(sent.length - previousReports, i < 2 ? 1 : 0);
 	}
+	// Simulate a first decode that outlasts the 5 s stale-audio guard. The addon renews
+	// the same word every 200 ms. A hero sharing this recording retains the 5 s limit.
+	async function delayedResult(ms, cold, expected, change = '') {
+		now++;
+		const request = ++ng.request;
+		const armed = { ...ng, words: ['タスク'], expires: now + 1400 };
+		const other = { ...hero, request, words: ['変身'], expires: now + 15000 };
+		profile = { session, unixMs: now, channels: { speech: [armed, other] } };
+		globalThis.__live.isWarm = !cold;
+		poll();
+		const start = sent.length;
+		const pending = transcribe([{ kind: 'ng', request }, { kind: 'hero', request }]);
+		for (let elapsed = 0; elapsed < ms; elapsed += 200) {
+			now += 200;
+			profile.unixMs = now;
+			profile.channels.speech[0] = {
+				...armed,
+				expires: now + 1400,
+				words: change === 'word' ? ['投票'] : armed.words,
+			};
+			// Even if the same jobs reappear, leaving the game must cancel this clip.
+			context.state.gameState = change === 'leave' && elapsed === 200 ? 0 : 2;
+			poll();
+		}
+		globalThis.__live.isWarm = true;
+		resolve('変身してタスクと投票を済ませます');
+		assert.equal(await pending, expected);
+		assert.deepEqual(sent.slice(start).map((s) => s.fields), expected ? [{ playerId: 1, request, speechKind: 'ng' }] : []);
+	}
+	await delayedResult(6800, true, true);
+	await delayedResult(6800, false, false);
+	await delayedResult(6800, true, false, 'word');
+	await delayedResult(6800, true, false, 'leave');
+	await delayedResult(18200, true, false);
 	close();
 	// Exercise the renderer routing without Vosk or a real microphone.
 	globalThis.setInterval = () => 0;
