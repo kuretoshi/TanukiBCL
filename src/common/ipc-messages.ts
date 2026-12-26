@@ -2,6 +2,7 @@ import type { ProgressInfo, UpdateInfo } from 'builder-util-runtime';
 
 // Renderer --> Main (send/on)
 export enum IpcMessages {
+	WATCH_STREAMKIT = 'WATCH_STREAMKIT',
 	OBS_CAPTIONS_CLEAR = 'OBS_CAPTIONS_CLEAR',
 	OBS_CAPTIONS_CAPTURE_ACTIVE = 'OBS_CAPTIONS_CAPTURE_ACTIVE',
 	NOS_VOICE_ROLE_SAMPLE = 'NOS_VOICE_ROLE_SAMPLE',
@@ -60,6 +61,7 @@ export enum IpcSettingsMessages {
 
 // Main --> Renderer (send/on)
 export enum IpcRendererMessages {
+	STREAMKIT_AVATARS = 'STREAMKIT_AVATARS',
 	NOTIFY_GAME_OPENED = 'NOTIFY_GAME_OPENED',
 	NOTIFY_GAME_STATE_CHANGED = 'NOTIFY_GAME_STATE_CHANGED',
 	TOGGLE_DEAFEN = 'TOGGLE_DEAFEN',

@@ -38,6 +38,8 @@ import { AudioController } from './AudioController';
 import { ConnectionController } from './ConnectionController';
 import { MobileCosmetics } from './MobileCosmetics';
 import { ObsSkinAssets, obsAppearance } from './ObsSkinAssets';
+import { ObsDiscordAvatars } from './ObsDiscordAvatars';
+import { ObsOutfits } from './ObsOutfits';
 import { defaultLobbySettings, VoiceSnapshot } from './types';
 import { isToh4eHostName } from '../../common/Mods';
 import { isSnrJackalTeam } from '../../common/SnrRole';
@@ -170,6 +172,8 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 	private readonly connection = new ConnectionController();
 	private readonly mobileCosmetics = new MobileCosmetics();
 	private readonly obsSkinAssets = new ObsSkinAssets();
+	readonly obsDiscord = new ObsDiscordAvatars();
+	private readonly obsOutfits = new ObsOutfits();
 
 	private started = false;
 	private startToken = 0;
@@ -339,6 +343,8 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 		this.connection.stop();
 		this.mobileCosmetics.reset();
 		this.obsSkinAssets.reset();
+		this.obsDiscord.setSnapshot(undefined);
+		this.obsOutfits.reset();
 		this.audio.stop();
 		this.unwireConnection();
 		this.unwireAudio();
@@ -943,6 +949,7 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 
 	private onSettings(settings: ISettings): void {
 		this.playerConfigs = settings.playerConfigMap;
+		if (!settings.obsOverlay) this.obsOutfits.reset();
 
 		const inputSignature = VoiceController.inputSignature(settings);
 		if (inputSignature !== this.prev.inputSignature) {
@@ -1900,10 +1907,14 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 			assetSession,
 		};
 
-		const payload = JSON.stringify(obsVoiceState);
-		if (payload === this.prev.obsPayload && Date.now() - this.prev.obsSentAt < 5000) return;
+		const images = this.obsDiscord.attach(obsVoiceState, state, settings);
+		const outfits = this.obsOutfits.attach(obsVoiceState, state, playerColors, settings.obsSecret);
+		const payload = settings.obsSecret + JSON.stringify(obsVoiceState);
+		if (!images && !outfits && payload === this.prev.obsPayload && Date.now() - this.prev.obsSentAt < 5000) return;
 		this.prev.obsPayload = payload;
 		this.prev.obsSentAt = Date.now();
+		if (images) obsVoiceState.discordImages = images;
+		if (outfits) obsVoiceState.outfitImages = outfits;
 
 		this.connection.signalTo(settings.obsSecret, obsVoiceState);
 	}

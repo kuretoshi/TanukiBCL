@@ -26,6 +26,10 @@ export interface ISettings {
 	overlayPosition: string;
 	enableOverlay: boolean;
 	meetingOverlay: boolean;
+	streamKitEnabled: boolean;
+	streamKitDiscordPrimary: boolean;
+	streamKitUrl: string;
+	discordUserIds: Record<string, string>;
 
 	myLobbySettings: ILobbySettings;
 	ghostVolumeAsImpostor: number;
@@ -58,6 +62,7 @@ export interface ISettings {
 	oldSampleDebug: boolean;
 	playerConfigMap: playerConfigMap;
 	obsOverlay: boolean;
+	obsDiscordEnabled: boolean;
 	obsSecret: string | undefined;
 	obsCaptions: boolean;
 	obsCaptionPeers: boolean;

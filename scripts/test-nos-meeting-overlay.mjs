@@ -90,7 +90,7 @@ const bundled = await build({
 					contents:
 						path === 'avatar'
 							? 'export default function Avatar() { return null; }'
-							: 'export const ipcRenderer = { on() {}, off() {}, send() {} };',
+							: 'export const platform = "win32"; export const ipcRenderer = { on() {}, off() {}, send() {} };',
 				}));
 			},
 		},

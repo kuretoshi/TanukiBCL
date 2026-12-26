@@ -17,7 +17,7 @@ const { overlayWindow } = overlayWindowModule;
 import { initializeIpcHandlers, initializeIpcListeners, notifySettingsWindowPresence } from './ipc-handlers';
 import { AutoUpdaterState, IpcRendererMessages, IpcHandlerMessages } from '../common/ipc-messages';
 import { ProgressInfo, UpdateInfo } from 'builder-util-runtime';
-import { initSettingsIpc } from './settingsStore';
+import { currentSettings, initSettingsIpc } from './settingsStore';
 const { autoUpdater } = electronUpdater;
 import Store from 'electron-store';
 import { ISettings } from '../common/ISettings';
@@ -26,6 +26,7 @@ import { gameReader, onGameStateChanged } from './hook';
 import { registerNosVoiceRoleBridge } from './nosVoiceRoleBridge';
 import { registerObsCaptions } from './obsCaptions';
 import { nosAddonLink } from './nosAddonLink';
+import { StreamKitSource } from './streamKit';
 import { GenerateHat } from './avatarGenerator';
 import { getAppArgs } from './args';
 import { getSteamDeckCommand, launchSteamDeckGame } from './steamDeck';
@@ -42,6 +43,7 @@ import {
 	getLogFilePaths,
 } from './logger';
 const args = getAppArgs();
+const streamKit = new StreamKitSource(currentSettings);
 const steamDeckCommand = getSteamDeckCommand();
 const steamDeckMode = steamDeckCommand !== undefined;
 const gamescopeOverlay = steamDeckMode && process.env.BETTERCREWLINK_GAMESCOPE_OVERLAY === '1';
@@ -295,6 +297,7 @@ function createMainWindow() {
 		}));
 	}
 	mainWindowState.manage(window);
+	streamKit.attach(window.webContents);
 	registerWindowLogging(window, 'main');
 	window.once('ready-to-show', () => {
 		if (steamDeckMode) return;
@@ -415,6 +418,7 @@ function createSettingsWindow() {
 		},
 	});
 	settingsWindowState.manage(window);
+	streamKit.attach(window.webContents);
 
 	if (devTools) {
 		window.webContents.openDevTools({ mode: 'detach' });
@@ -524,6 +528,7 @@ function createOverlay(gamescope = false) {
 		//	...overlayWindow.WINDOW_OPTS,
 	});
 	registerWindowLogging(overlay, 'overlay');
+	streamKit.attach(overlay.webContents);
 
 	if (devTools) {
 		overlay.webContents.openDevTools({

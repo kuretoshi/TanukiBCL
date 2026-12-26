@@ -1,8 +1,12 @@
 import { GameState, ClientBoolMap } from './AmongUsState';
 
+export type OutfitSlot = 'hatBack' | 'hat2Back' | 'base' | 'skin' | 'bodyMask' | 'hat2' | 'visor2' | 'hat' | 'visor';
+export type ObsOutfit = Partial<Record<OutfitSlot, { key: string; top?: string; width?: string; left?: string }>>;
+
 export interface OverlayState {
 	gameState: GameState;
 	players: overlayPlayer[];
+	hideNames?: boolean;
 }
 
 export interface overlayPlayer {
@@ -25,11 +29,17 @@ export interface overlayPlayer {
 	realColor: string[];
 	nosColor?: string;
 	shiftedColor?: number;
+	discordAvatarKey?: string;
+	outfit?: ObsOutfit;
+	hideVoice?: boolean;
 }
 
 export interface ObsVoiceState {
 	snrMeeting?: import('./SnrMeeting').SnrMeeting;
 	assetSession?: string;
+	discordPrimary?: boolean;
+	discordImages?: Record<string, string>;
+	outfitImages?: Record<string, string>;
 	overlayState: OverlayState;
 	otherTalking: ClientBoolMap;
 	cloneTalking?: ClientBoolMap;

@@ -122,6 +122,51 @@ body,
 	text-align: center;
 }
 
+.overlay-avatar {
+	position: relative;
+}
+
+.overlay-discord-icon {
+	position: absolute;
+	z-index: 45;
+	left: -5%;
+	bottom: -3%;
+	width: 52%;
+	aspect-ratio: 1;
+	box-sizing: border-box;
+	border: 2px solid #25232a;
+	border-radius: 50%;
+	object-fit: cover;
+	background: #25232a;
+	box-shadow: 0 1px 4px #0009;
+	transition:
+		border-color 120ms,
+		box-shadow 120ms;
+}
+
+.overlay-discord-icon.talking {
+	border-color: #2ecc71;
+	box-shadow: 0 0 6px #2ecc71;
+}
+
+.discord-primary .overlay-discord-icon {
+	left: 0;
+	bottom: 50%;
+	transform: translateY(50%);
+	width: 100%;
+}
+
+/* Scale the whole character, including hats and status icons, without changing the row height. */
+.discord-primary .overlay-discord-icon:not([hidden]) + .overlay-character {
+	position: relative;
+	z-index: 46;
+	transform-origin: left bottom;
+	transform: translate(-5%, 3%) scale(0.52);
+	border-radius: 50%;
+	background: #25232a;
+	box-shadow: 0 2px 8px #0009;
+}
+
 .overlay-wrapper .player_wrapper > div:first-of-type {
 	width: 60px;
 	float: unset;

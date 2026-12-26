@@ -9,6 +9,8 @@ function Wait-FixtureReady {
 
 function Assert-ReaderResult {
     param([string]$mode, [string]$json, [int]$readerExitCode, $result)
+        # Cosmetic discovery can add a separate diagnostic before the module entries.
+        $modules = @($result.diagnostics | Where-Object { $null -eq $_.secondaryCosmetics })
         if ($mode -in @('duplicate', 'single')) {
             $jackal = @($result.players | Where-Object playerId -eq 3)
             $frankenstein = @($result.players | Where-Object playerId -eq 2)
@@ -17,15 +19,15 @@ function Assert-ReaderResult {
                 $jackal[0].modifier.name -ne 'JumboModifier' -or $jackal[0].modifier.value -ne 16 -or
                 $frankenstein.Count -ne 1 -or $frankenstein[0].role.name -ne 'Frankenstein' -or
                 $frankenstein[0].modifier.name -ne 'JumboModifier | TestModifier') { throw "Role read failed: $mode $json" }
-            if ($mode -eq 'duplicate' -and (@($result.diagnostics).Count -ne 2 -or
-                $result.diagnostics[0].initialized -ne $false -or $result.diagnostics[1].initialized -ne $true)) {
+            if ($mode -eq 'duplicate' -and ($modules.Count -ne 2 -or
+                $modules[0].initialized -ne $false -or $modules[1].initialized -ne $true)) {
                 throw "Did not reproduce inactive-first module order: $json"
             }
         } elseif ($mode -eq 'empty') {
             if ($readerExitCode -ne 0 -or $result.status -ne 'ok' -or $result.players.Count -ne 0) { throw "Empty read failed: $json" }
         } else {
             if ($readerExitCode -eq 0 -or $result.status -ne 'error' -or $null -ne $result.players -or
-                @($result.diagnostics).Count -ne 2) { throw "Unsafe result: $mode $json" }
+                $modules.Count -ne 2) { throw "Unsafe result: $mode $json" }
             $initialized = @($result.diagnostics | Where-Object initialized -eq $true).Count
             if (($mode -eq 'ambiguous' -and $initialized -ne 2) -or
                 ($mode -eq 'uninitialized' -and $initialized -ne 0) -or

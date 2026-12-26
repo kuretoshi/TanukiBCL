@@ -40,6 +40,8 @@ const fixture = {
 	prev: { obsPayload: '', obsSentAt: 0 },
 	snapshot: { socketClients: {}, playerSocketIds: {}, otherTalking: {}, otherDead: {}, talking: false },
 	obsSkinAssets: { setActive() {} },
+	obsOutfits: { attach() {} },
+	obsDiscord: { attach() {} },
 	connection: {
 		signalTo(secret, data) {
 			sent.push(structuredClone(data));

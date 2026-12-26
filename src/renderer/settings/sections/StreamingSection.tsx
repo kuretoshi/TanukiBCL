@@ -417,6 +417,17 @@ const StreamingSection: React.FC<StreamingSectionProps> = function ({ t, setting
 						}
 					}}
 				/>
+				{settings.obsOverlay && platform === 'win32' && (
+					<SwitchRow
+						label={t('settings.streaming.obs_discord')}
+						description={t(
+							settings.streamKitEnabled ? 'settings.streaming.obs_discord_help' : 'settings.streaming.obs_discord_setup'
+						)}
+						disabled={!settings.streamKitEnabled}
+						checked={!!settings.streamKitEnabled && !!settings.obsDiscordEnabled}
+						onChange={(value) => setSettings('obsDiscordEnabled', value)}
+					/>
+				)}
 				{settings.obsOverlay && (
 					<BrowserSourceUrl label={t('settings.streaming.obs_url')} url={obsUrl(settings)} t={t} />
 				)}
