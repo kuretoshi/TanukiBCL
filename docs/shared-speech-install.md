@@ -1,5 +1,7 @@
 # 共有音声認識モデルの導入
 
+3.2.80から通常版・Lite版・Tauri版・.NET版のOBS字幕とタヌキ丼の役職、Steam Deck版の役職で[日本語の追加学習データ](../scripts/obs-ja/README.md)を自動適用します。対応する共有モデルを導入済みの場合、再ダウンロードは不要です。Windows版の配信設定では「字幕の同時表示人数」を1～20人から選べます。初期値は3人で、最近発言した人を優先します。人数が多い場合はOBSのブラウザソースの高さや字幕の文字サイズを調整してください。
+
 通常版・Lite版・.NET版・Tauri版で共通の、Windows x64向けローカル認識モデルです。変身ワード・NGワード・ボイスストーンの認識に使用します。
 
 1. Microsoft Visual C++ v14 Redistributableのx64版が必要です。未導入の場合は[Microsoft公式ダウンロードページ](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)からx64版を導入してください。モデルのネイティブライブラリが使用する実行環境で、共有モデルのインストーラーには同梱していません。

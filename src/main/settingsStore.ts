@@ -280,6 +280,7 @@ export const settingsStore = new Store<ISettings>({
 		},
 		obsCaptions: { type: 'boolean', default: false },
 		obsCaptionPeers: { type: 'boolean', default: true },
+		obsCaptionMaxSpeakers: { type: 'integer', minimum: 1, maximum: 20, default: 3 },
 		obsCaptionShowNames: { type: 'boolean', default: true },
 		obsCaptionPlayerColors: { type: 'boolean', default: true },
 		obsCaptionTextColor: { type: 'string', pattern: '^#[a-fA-F0-9]{6}$', default: defaultCaptionColor },

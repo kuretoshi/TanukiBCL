@@ -12,6 +12,8 @@ asarUnpack:
 npmRebuild: false
 publish: null
 extraResources:
+  - from: resources/speech-ja
+    to: speech-ja
   - from: steam-deck/controls.py
     to: steam-deck/controls.py
   - from: out/nos-reader/steam-deck

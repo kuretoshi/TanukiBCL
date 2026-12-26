@@ -89,6 +89,7 @@ export class ObsCaptionSource {
 	fontSize = 0;
 	outlineColors = ['#ffffff'];
 	outlineWidths = [0];
+	maxSpeakers = 3;
 	showNames = true;
 	colorSpeakers = true;
 	private readonly clients = new Set<ServerResponse>();
@@ -128,6 +129,7 @@ export class ObsCaptionSource {
 		const now = Date.now();
 		const lines = this.lines
 			.filter(({ until }) => until > now)
+			.slice(-this.maxSpeakers)
 			.map(({ name, text, color }) => ({
 				name: this.showNames ? name : '',
 				text,
@@ -190,7 +192,7 @@ export class ObsCaptionSource {
 				text,
 				until: now + 6000,
 			},
-		].slice(-3);
+		].slice(-20);
 		this.publish();
 		this.scheduleExpiry();
 	}

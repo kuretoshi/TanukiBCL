@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { once } from 'node:events';
 import { build } from 'esbuild';
@@ -51,6 +52,7 @@ const source = await build({
 		resolveDir: root,
 		contents: `export { registerObsCaptions } from './src/main/obsCaptions';
 			export { ObsCaptionSource } from './src/main/obsCaptionSource';
+			export { prepareJapaneseSpeech } from './src/main/japaneseSpeech';
 			export { sharedSpeechRoot, sharedSpeechState } from './src/main/sharedSpeech';
 			export { ObsCaptionCapture } from './src/renderer/voice/obsCaptionCapture';`,
 	},
@@ -80,12 +82,74 @@ const source = await build({
 		},
 	],
 });
-const { registerObsCaptions, ObsCaptionSource, sharedSpeechRoot, sharedSpeechState, ObsCaptionCapture } = await import(
-	`data:text/javascript;base64,${Buffer.from(source.outputFiles[0].contents).toString('base64')}`
-);
+const {
+	registerObsCaptions,
+	ObsCaptionSource,
+	prepareJapaneseSpeech,
+	sharedSpeechRoot,
+	sharedSpeechState,
+	ObsCaptionCapture,
+} = await import(`data:text/javascript;base64,${Buffer.from(source.outputFiles[0].contents).toString('base64')}`);
 
 const speaker = { id: 'peer:test', name: 'あお', color: '#132ed1' };
 const localSpeaker = { id: 'local', name: '自分', color: '#c51111' };
+const folder = await mkdtemp(join(tmpdir(), 'tbcl-obs-ja-'));
+try {
+	const base = join(folder, 'Speech', 'sherpa-2.0.2');
+	const adapted = join(folder, 'ObsCaptions', 'ja-v1');
+	assert.equal(await prepareJapaneseSpeech(base), base);
+	const installed = sharedSpeechRoot();
+	if (sharedSpeechState(installed) === 'ready') {
+		await mkdir(join(base, 'sensevoice'), { recursive: true });
+		for (const file of ['sensevoice/model.int8.onnx', 'sensevoice/tokens.txt', 'silero_vad.onnx']) {
+			await link(join(installed, file), join(base, file));
+		}
+		assert.equal(await prepareJapaneseSpeech(base), adapted);
+		assert.equal(await prepareJapaneseSpeech(base), adapted);
+		await writeFile(join(adapted, 'sensevoice/model.int8.onnx'), 'broken');
+		assert.equal(await prepareJapaneseSpeech(base), base, 'damaged adapter falls back to shared speech');
+		await rm(join(base, 'sensevoice/tokens.txt'));
+		await writeFile(join(base, 'sensevoice/tokens.txt'), 'replacement');
+		assert.equal(await prepareJapaneseSpeech(base), base, 'never combine files from different installs');
+	}
+} finally {
+	await rm(folder, { recursive: true });
+}
+
+// Continuous Japanese should survive the old 3.5-second cut, but never overflow the worker.
+{
+	const requests = [];
+	const originalInvoke = captionTest.ipcRenderer.invoke;
+	const originalSend = captionTest.ipcRenderer.send;
+	captionTest.ipcRenderer.send = () => {};
+	captionTest.ipcRenderer.invoke = async (_, __, wav) =>
+		requests.push((Buffer.from(wav, 'base64').length - 44) / 32000);
+	const processor = { bufferSize: 2048, connect() {}, disconnect() {} };
+	const capture = new ObsCaptionCapture({
+		sampleRate: 16000,
+		createScriptProcessor: () => processor,
+		createGain: () => ({ gain: {}, connect() {}, disconnect() {} }),
+	});
+	try {
+		capture.attach({ connect() {}, disconnect() {} }, () => localSpeaker);
+		const feed = async (blocks, value) => {
+			const samples = new Float32Array(2048).fill(value);
+			for (let i = 0; i < blocks; i++) {
+				processor.onaudioprocess({ inputBuffer: { getChannelData: () => samples } });
+				await Promise.resolve();
+			}
+		};
+		await feed(32, 0.1);
+		await feed(4, 0);
+		assert.ok(requests[0] < 1.4 && requests.at(-1) >= 4, 'preview and complete phrase');
+		await feed(75, 0.1);
+		assert.ok(Math.max(...requests) >= 7.5 && Math.max(...requests) <= 8);
+	} finally {
+		capture.close();
+		captionTest.ipcRenderer.invoke = originalInvoke;
+		captionTest.ipcRenderer.send = originalSend;
+	}
+}
 const browser = new ObsCaptionSource();
 const localUrl = await browser.open();
 const getPage = () => fetch(localUrl);
@@ -159,10 +223,33 @@ try {
 		(await getCaptions()).lines.map(({ name }) => name),
 		['自分', 'あか', 'みどり']
 	);
+	browser.maxSpeakers = 1;
+	assert.deepEqual(
+		(await getCaptions()).lines.map((line) => line.name),
+		['みどり']
+	);
+	browser.maxSpeakers = 20;
+	assert.deepEqual(
+		(await getCaptions()).lines.map((line) => line.name),
+		['あお', '自分', 'あか', 'みどり']
+	);
+	for (let i = 0; i < 21; i++) browser.show({ id: 'test' + i, name: String(i) }, 'test');
+	assert.equal((await getCaptions()).lines.length, 20);
 	browser.clear();
 	assert.deepEqual((await getCaptions()).lines, []);
 } finally {
 	browser.close();
+}
+
+function checkRecognizedSpeakers(lines) {
+	for (const player of [speaker, localSpeaker]) {
+		const line = lines.find(({ name }) => name === player.name);
+		assert.equal(line?.color, player.color);
+		assert.match(line.text, /[ぁ-んァ-ン一-龯]/u);
+		if (process.env.BCL_EXPECT_CAPTION) {
+			assert.ok(line.text.includes(process.env.BCL_EXPECT_CAPTION), 'expected Japanese term in caption');
+		}
+	}
 }
 
 const model = sharedSpeechRoot();
@@ -239,7 +326,10 @@ async function verifySharedSpeech(wav) {
 			},
 			createGain: () => ({ gain: {}, connect() {}, disconnect() {} }),
 		});
+		for (let i = 0; i < 500 && !children.length; i++) await new Promise((resolve) => setTimeout(resolve, 20));
 		assert.equal(children.length, 1, 'active capture prepares the model before speech');
+		assert.equal(children[0].spawnargs.at(-1), await prepareJapaneseSpeech(model));
+		if (process.env.BCL_EXPECT_OBS_JA === '1') assert.notEqual(children[0].spawnargs.at(-1), model);
 		capture.attach({ connect() {}, disconnect() {} }, () => speaker);
 		capture.attach({ connect() {}, disconnect() {} }, () => localSpeaker);
 		const feed = (input) => {
@@ -263,11 +353,11 @@ async function verifySharedSpeech(wav) {
 			for (let i = 0; i < 4; i++) feed(new Float32Array(2048));
 			const lines = await waitForCaptionLines(url, 2, 50);
 			assert.equal(lines.length, 2, 'overlapping speech from two inputs appears as separate captions');
-			for (const player of [speaker, localSpeaker]) {
-				const line = lines.find(({ name }) => name === player.name);
-				assert.equal(line?.color, player.color);
-				assert.match(line.text, /[ぁ-んァ-ン一-龯]/u);
-			}
+			captionTest.store.set('obsCaptionMaxSpeakers', 1);
+			assert.equal((await getCaptions(url)).lines.length, 1);
+			captionTest.store.set('obsCaptionMaxSpeakers', 3);
+			assert.equal((await getCaptions(url)).lines.length, 2);
+			checkRecognizedSpeakers(lines);
 			assert.equal(children.length, 1);
 			capture.clear();
 			assert.equal(children[0].exitCode, null, 'clearing a game phase keeps the active model ready');
@@ -290,6 +380,8 @@ async function verifySharedSpeech(wav) {
 
 if (sharedSpeechState(model) === 'ready' && wav) {
 	await verifySharedSpeech(wav);
+} else if (process.env.BCL_EXPECT_OBS_JA === '1') {
+	assert.fail('Japanese caption model test was required but the model or audio fixture is missing');
 } else {
 	console.log('SKIP native recognition: shared model or Japanese WAV fixture is unavailable');
 }

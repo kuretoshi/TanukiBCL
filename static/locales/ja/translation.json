@@ -186,6 +186,7 @@
 			"obs_captions_enable": "音声を文字起こしする",
 			"obs_captions_description": "共有モデルで日本語を認識します。オフでメモリを解放します。",
 			"obs_captions_peers": "聞こえている参加者の声も字幕にする",
+			"obs_captions_max_speakers": "字幕の同時表示人数",
 			"obs_captions_show_names": "字幕にプレイヤー名を表示",
 			"obs_captions_player_colors": "字幕にプレイヤー色を使う",
 			"obs_captions_text_color": "字幕の文字色",

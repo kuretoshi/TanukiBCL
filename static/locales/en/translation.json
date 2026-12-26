@@ -186,6 +186,7 @@
 			"obs_captions_enable": "Transcribe voice chat",
 			"obs_captions_description": "Recognizes Japanese with the shared TanukiBCL model. Turning captions off unloads the model.",
 			"obs_captions_peers": "Caption other players I can hear",
+			"obs_captions_max_speakers": "Maximum speakers shown at once",
 			"obs_captions_show_names": "Show player names in captions",
 			"obs_captions_player_colors": "Use player colors for captions",
 			"obs_captions_text_color": "Caption text color",

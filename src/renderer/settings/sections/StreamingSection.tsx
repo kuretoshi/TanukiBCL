@@ -20,7 +20,7 @@ import {
 	type ObsCaptionStatus,
 } from '../../../common/ObsCaptions';
 import { IpcHandlerMessages } from '../../../common/ipc-messages';
-import { ipcRenderer, shell } from '../../lib/electron-bridge';
+import { ipcRenderer, platform, shell } from '../../lib/electron-bridge';
 import { SelectRow, SettingRow, SettingsSection, SwitchRow } from '../SettingsControls';
 import packageJson from '../../../../package.json';
 
@@ -347,6 +347,13 @@ function ObsCaptionsSettings({ t, settings, setSettings }: StreamingSectionProps
 			{settings.obsCaptions && (
 				<>
 					<CaptionFontSettings t={t} settings={settings} setSettings={setSettings} />
+					<SelectRow
+						label={t('settings.streaming.obs_captions_max_speakers')}
+						controlWidth={116}
+						value={String(settings.obsCaptionMaxSpeakers ?? 3)}
+						options={Array.from({ length: 20 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))}
+						onChange={(value) => setSettings('obsCaptionMaxSpeakers', Number(value))}
+					/>
 					<SwitchRow
 						label={t('settings.streaming.obs_captions_peers')}
 						checked={settings.obsCaptionPeers}
@@ -414,7 +421,7 @@ const StreamingSection: React.FC<StreamingSectionProps> = function ({ t, setting
 					<BrowserSourceUrl label={t('settings.streaming.obs_url')} url={obsUrl(settings)} t={t} />
 				)}
 			</SettingsSection>
-			<ObsCaptionsSettings t={t} settings={settings} setSettings={setSettings} />
+			{platform === 'win32' && <ObsCaptionsSettings t={t} settings={settings} setSettings={setSettings} />}
 		</>
 	);
 };

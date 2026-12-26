@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { validStoneWav } from './voiceStoneAudio';
 
 const root = process.argv[2];
+const modelRoot = process.argv[3] || root;
 const { OfflineRecognizer, Vad } = createRequire(import.meta.url)(join(root, 'runtime/node_modules/sherpa-onnx-node'));
 const sampleRate = 16000;
 const windowSize = 512;
@@ -50,7 +51,7 @@ function recognise(samples: Float32Array): string {
 	recognizer ??= new OfflineRecognizer({
 		featConfig: { sampleRate, featureDim: 80 },
 		modelConfig: {
-			senseVoice: { model: join(root, 'sensevoice/model.int8.onnx'), language: 'ja', useItn: 0 },
+			senseVoice: { model: join(modelRoot, 'sensevoice/model.int8.onnx'), language: 'ja', useItn: 0 },
 			tokens: join(root, 'sensevoice/tokens.txt'),
 			numThreads: 1,
 			provider: 'cpu',

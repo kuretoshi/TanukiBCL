@@ -14,6 +14,9 @@ asarUnpack:
   - "out/nos-reader/**"
   - "**/*.node"
 npmRebuild: false
+extraResources:
+  - from: resources/speech-ja
+    to: speech-ja
 afterPack: ./scripts/verify-packaged-native.cjs
 extraFiles:
   - from: Better-CrewLinkKai-target-pid.ps1

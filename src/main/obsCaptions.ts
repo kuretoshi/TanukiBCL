@@ -42,6 +42,7 @@ export function registerObsCaptions(ipc: IpcMain, isMainRenderer: (id: number) =
 	function applySettings({
 		obsCaptions,
 		obsCaptionPeers,
+		obsCaptionMaxSpeakers,
 		obsCaptionShowNames,
 		obsCaptionTextColor,
 		obsCaptionFontFamily,
@@ -61,6 +62,9 @@ export function registerObsCaptions(ipc: IpcMain, isMainRenderer: (id: number) =
 				obsCaptionOutlineCount ?? 1
 			);
 			source.outlineWidths = source.outlineColors.map((_, index) => obsCaptionOutlineWidths?.[index] ?? 0);
+			source.maxSpeakers = Number.isInteger(obsCaptionMaxSpeakers)
+				? Math.min(20, Math.max(1, obsCaptionMaxSpeakers))
+				: 3;
 			source.showNames = obsCaptionShowNames;
 			source.colorSpeakers = obsCaptionPlayerColors;
 		}

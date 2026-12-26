@@ -1,8 +1,6 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { validStoneWord } from '../common/VoiceStoneSpeech';
 import { validStoneWav } from './voiceStoneAudio';
@@ -10,30 +8,15 @@ import { vcRuntimeInstalled } from './vcRuntime';
 import type { SharedSpeechStatus } from '../common/SharedSpeechSetup';
 import { stoneDictionaryText, type VoiceStoneDictionary, emptyStoneDictionary } from '../common/VoiceStoneDictionary';
 
-export function localSpeechRoot(): string {
-	const data =
-		process.platform === 'linux'
-			? process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share')
-			: (process.env.LOCALAPPDATA ?? '');
-	return join(data, 'TanukiBCL', 'Speech', 'sherpa-2.0.2');
-}
-const linuxNativePackage = 'runtime/node_modules/sherpa-onnx-linux-x64';
-const linuxWorker = () => fileURLToPath(new URL('./steamDeckSpeechWorker.js', import.meta.url));
+import { localSpeechRoot, linuxSpeechReady, spawnSpeech } from './speechProcess';
+import { japaneseSpeechRoot } from './japaneseSpeech';
+export { localSpeechRoot };
 let error = '';
 let linuxWorkerFailed = false;
 export function localSpeechStatus(refreshRuntime = false): SharedSpeechStatus {
 	const root = localSpeechRoot();
 	const linux = process.platform === 'linux';
-	const runtimeInstalled = linux
-		? process.arch === 'x64' &&
-			[
-				linuxWorker(),
-				join(root, 'runtime/node_modules/sherpa-onnx-node/sherpa-onnx.js'),
-				...['sherpa-onnx.node', 'libsherpa-onnx-c-api.so', 'libsherpa-onnx-cxx-api.so', 'libonnxruntime.so'].map(
-					(name) => join(root, linuxNativePackage, name)
-				),
-			].every((path) => existsSync(path))
-		: vcRuntimeInstalled(join(root, 'runtime'), refreshRuntime);
+	const runtimeInstalled = linux ? linuxSpeechReady(root) : vcRuntimeInstalled(join(root, 'runtime'), refreshRuntime);
 	const modelAvailable =
 		(linux || !!process.env.LOCALAPPDATA) &&
 		[
@@ -93,27 +76,22 @@ class LocalStoneWorker {
 			dictionary: VoiceStoneDictionary;
 		}
 	>();
-	private start(): void {
+	private adapted = false;
+	private useBase = false;
+	private generation = 0;
+	private start(model: string): void {
 		if (this.child) return;
 		const root = localSpeechRoot();
 		const linux = process.platform === 'linux';
-		const env: NodeJS.ProcessEnv = { ...process.env };
-		if (linux) {
-			env.ELECTRON_RUN_AS_NODE = '1';
-			env.LD_LIBRARY_PATH = [join(root, linuxNativePackage), env.LD_LIBRARY_PATH].filter(Boolean).join(delimiter);
-			delete env.LD_PRELOAD;
-		}
-		const child = spawn(
-			linux ? process.execPath : join(root, 'runtime/TanukiSpeechWorker.exe'),
-			linux ? [linuxWorker(), root] : [root],
-			{ env, windowsHide: true, stdio: 'pipe' }
-		);
+		const child = spawnSpeech(root, model);
+		this.adapted = model !== root;
 		this.child = child;
 		child.stderr.resume(); // No transcripts/audio are logged.
 		child.stdout.setEncoding('utf8');
 		child.stdout.on('data', (data: string) => this.receive(child, data));
 		const failed = () => {
-			if (linux && child === this.child) {
+			if (child === this.child && this.adapted) this.useBase = true;
+			else if (linux && child === this.child) {
 				linuxWorkerFailed = true;
 				error = '共有モデルを起動できませんでした。軽量モデルで認識します。';
 			}
@@ -145,7 +123,10 @@ class LocalStoneWorker {
 			clearTimeout(request.timer);
 			this.pending.delete(result.id);
 			error = result.error ? '高精度ローカル認識に失敗しました。モデルを確認してください。' : '';
-			if (process.platform === 'linux' && result.error === 'inference') {
+			if (result.error && this.adapted) {
+				this.useBase = true;
+				this.close();
+			} else if (process.platform === 'linux' && result.error === 'inference') {
 				linuxWorkerFailed = true;
 				error = '共有モデルの認識に失敗しました。軽量モデルで認識します。';
 				this.close();
@@ -185,9 +166,13 @@ class LocalStoneWorker {
 		dictionary: VoiceStoneDictionary = emptyStoneDictionary
 	): Promise<SpeechResult | undefined> {
 		if (!localSpeechStatus().enabled || !validStoneWav(wav) || signal.aborted || this.pending.size >= 4) return;
-		if (signal.aborted || this.pending.size >= 4) return;
+		const generation = this.generation;
+		const root = localSpeechRoot();
+		const model = this.child || this.useBase ? root : await japaneseSpeechRoot(root);
+		if (generation !== this.generation || signal.aborted || this.pending.size >= 4 || !localSpeechStatus().enabled)
+			return;
 		this.lastUsed = Date.now();
-		this.start();
+		this.start(model);
 		const child = this.child!,
 			id = randomUUID();
 		return new Promise((resolve) => {
@@ -228,6 +213,7 @@ class LocalStoneWorker {
 		if (this.pending.size === 0 && Date.now() - this.lastUsed > 30000) this.close();
 	}
 	close(): void {
+		this.generation++;
 		if (this.child) this.stop(this.child);
 	}
 }

@@ -5,7 +5,7 @@ import { ipcRenderer } from '../lib/electron-bridge';
 
 // The shared worker accepts 16 kHz mono PCM in the same WAV format as TanukiBCL.
 class SpeechPcm {
-	private readonly pcm = new Int16Array(64_000);
+	private readonly pcm = new Int16Array(128_000);
 	private count = 0;
 	private phase = 0;
 	private sum = 0;
@@ -89,10 +89,14 @@ export class ObsCaptionCapture {
 				if (speaker) active.pcm.append(input, rate);
 				active.frames += input.length;
 				active.quiet = voiced ? 0 : active.quiet + input.length;
-				const ended = active.quiet >= rate * 0.24 || active.frames >= rate * 3.5;
+				// Keep Japanese words and their context together. Prefer a breath over a fixed cut.
+				const ended =
+					active.quiet >= rate * 0.36 ||
+					(active.frames >= rate * 3.5 && active.quiet >= rate * 0.12) ||
+					active.frames >= rate * 7.5;
 				// A preview uses the full segment so far. Leave the worker available for queued finished speech.
 				const preview =
-					voiced && !this.sending && active.frames < rate * 3 && active.frames - active.previewAt >= rate * 1.15;
+					voiced && !this.sending && active.frames < rate * 7 && active.frames - active.previewAt >= rate * 1.15;
 				if (ended || preview) {
 					const wav = active.pcm.wav();
 					if (wav) this.enqueue({ speaker: active.speaker, wav, at: Date.now() });
