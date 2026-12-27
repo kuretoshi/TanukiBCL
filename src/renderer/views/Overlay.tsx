@@ -150,8 +150,7 @@ const Overlay: React.FC = function () {
 		<>
 			<OverlayWatermark
 				serverURL={settings.serverURL}
-				lowered={gameState.mod === 'SUPER_NEW_ROLES'}
-				inGame={gameState.gameState === GameState.TASKS}
+				inGame={gameState.gameState === GameState.TASKS || gameState.gameState === GameState.DISCUSSION}
 				mod={gameState.mod}
 				nosReadFailed={gameState.nosReadStatus?.failed}
 				nosReadMessage={gameState.nosReadStatus?.message}
@@ -170,7 +169,6 @@ const overlayVersion = new URLSearchParams(window.location.search).get('version'
 
 interface OverlayWatermarkProps {
 	serverURL: string;
-	lowered: boolean;
 	inGame: boolean;
 	mod: AmongUsState['mod'];
 	nosReadFailed?: boolean;
@@ -179,7 +177,6 @@ interface OverlayWatermarkProps {
 
 const OverlayWatermark: React.FC<OverlayWatermarkProps> = ({
 	serverURL,
-	lowered,
 	inGame,
 	mod,
 	nosReadFailed,
@@ -205,9 +202,7 @@ const OverlayWatermark: React.FC<OverlayWatermarkProps> = ({
 					? { backgroundColor: '#581e24', whiteSpace: 'normal', overflowWrap: 'anywhere', maxWidth: 360 }
 					: undefined
 			}
-			className={`tanuki-overlay-watermark${lowered ? ' tanuki-overlay-watermark_snr' : ''}${
-				inGame ? ' tanuki-overlay-watermark_game' : ''
-			}${isNoS ? ' tanuki-overlay-watermark_nos' : ''}`}
+			className={`tanuki-overlay-watermark${inGame ? ' tanuki-overlay-watermark_game' : ''}`}
 		>
 			<div>
 				TanukiBCL v{overlayVersion}
