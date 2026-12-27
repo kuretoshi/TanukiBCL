@@ -11,6 +11,7 @@ import { ILobbySettings, ISettings, playerConfigMap } from '../../common/ISettin
 import { isLiteRuntime } from '../../common/appVariant';
 import { voiceHearingDistance } from './spatialAudio';
 import { IpcMessages, IpcOverlayMessages, IpcRendererMessages } from '../../common/ipc-messages';
+import type { SteamDeckVoiceState } from '../../common/steamDeckLobby';
 import { ObsVoiceState } from '../../common/ObsOverlay';
 import { DEFAULT_PLAYERCOLORS } from '../../common/playerColors';
 import {
@@ -144,6 +145,7 @@ function emptyPrev() {
 		myLobbySettings: null as ILobbySettings | null,
 		lobbySettingsLobby: null as string | null,
 		lobbySettingsHosted: false,
+		deckHostPeer: undefined as string | undefined,
 		gameOpen: false,
 		gameInfo: '',
 		versionWarningInputs: '',
@@ -458,7 +460,11 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 			muted,
 			deafened,
 			connected,
-		});
+			lobbyCode: this.host.code,
+			hostId: this.host.parsedHostId,
+			// The initial snapshot can contain our own defaults before the host has sent anything.
+			hostSettings: connected && this.prev.deckHostPeer ? this.snapshot.activeLobbySettings : null,
+		} satisfies SteamDeckVoiceState);
 	}
 
 	private onImpostorRadioKey = (_: unknown, pressing: boolean): void => {
@@ -572,6 +578,7 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 		add(
 			this.connection.on('disconnected', () => {
 				this.prev.gameInfo = '';
+				this.prev.deckHostPeer = undefined;
 				this.tohRoleOverride = null;
 				this.patch({ connected: false, tohRole: null, tohRoleCatalog: [], tohGameStartNames: {} });
 			})
@@ -632,6 +639,10 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 
 		add(
 			this.connection.on('peerClosed', (peerId) => {
+				if (this.prev.deckHostPeer === peerId) {
+					this.prev.deckHostPeer = undefined;
+					this.publishDeckVoiceState();
+				}
 				delete this.peerVersions[peerId];
 				this.updateVersionWarning();
 				this.prev.tohRoleSentSignatures = {};
@@ -878,8 +889,12 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 		}
 
 		if (Object.prototype.hasOwnProperty.call(data, 'maxDistance')) {
-			if (this.host.parsedHostId !== this.connection.getClient(peerId)?.clientId) return;
+			if (!fromHost) return;
 			this.patch({ activeLobbySettings: { ...defaultLobbySettings, ...data } as ILobbySettings });
+			if (this.deckControls && !this.host.isHost && this.host.code === state.lobbyCode) {
+				this.prev.deckHostPeer = peerId;
+				this.publishDeckVoiceState();
+			}
 		}
 	}
 
@@ -1000,6 +1015,12 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 		const resolvedHostId = state.hostId > 0 ? state.hostId : this.host.serverHostId;
 		const session = `${state.lobbyCode}|${resolvedHostId}|${state.clientId}|${myPlayer?.id}`;
 		const inactive = state.gameState === GameState.MENU || state.gameState === GameState.UNKNOWN;
+		const deckLobbyChanged =
+			this.deckControls && (this.host.code !== state.lobbyCode || this.host.parsedHostId !== resolvedHostId);
+		if (this.prev.deckHostPeer && (inactive || deckLobbyChanged)) {
+			this.prev.deckHostPeer = undefined;
+			if (!deckLobbyChanged || !myPlayer) this.publishDeckVoiceState();
+		}
 		if (session !== this.prev.tohSession || inactive) {
 			this.prev.tohSession = session;
 			this.prev.tohLobbySentSignature = '';
@@ -1027,6 +1048,7 @@ export class VoiceController extends TypedEmitter<VoiceControllerEvents> {
 				parsedHostId: state.hostId > 0 ? state.hostId : this.host.serverHostId,
 				serverHostId: this.host.serverHostId,
 			};
+			if (deckLobbyChanged) this.publishDeckVoiceState();
 			this.patch({ hostId: this.host.parsedHostId });
 			const hostPlayer = state.players.find((player) => player.clientId === this.host.parsedHostId);
 			const toh4eDetected =

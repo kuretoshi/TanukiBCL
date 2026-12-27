@@ -32,6 +32,7 @@ const controller = source.statements.find((n) => ts.isClassDeclaration(n) && n.n
 const names = [
 	'onGameState',
 	'onPeerData',
+	'publishDeckVoiceState',
 	'publishToh4eLobby',
 	'publishToh4eRoster',
 	'publishToh4eRole',
@@ -72,7 +73,10 @@ const actors = [];
 const packets = [];
 function actor(clientId) {
 	let state;
+	const deckUpdates = [];
 	const sandbox = {
+		IpcMessages: { STEAM_DECK_VOICE_STATE: 'deck-voice' },
+		ipcRenderer: { send: (channel, data) => deckUpdates.push(data) },
 		GameState,
 		isToh4eHostName,
 		isTohRole,
@@ -97,8 +101,10 @@ function actor(clientId) {
 	).outputText;
 	const { Controller, Connection, emptyPrev: prev } = vm.runInNewContext(code, sandbox);
 	const c = new Controller();
+	c.deckControls = clientId === 101;
 	c.snapshot = { toh4eLobby: false, tohRole: null, tohRoleCatalog: [], tohGameStartNames: {}, otherDead: {}, activeLobbySettings: null };
 	c.prev = prev();
+	c.snapshot.connected = true;
 	c.host = { parsedHostId: 100, serverHostId: 100 };
 	c.tohRoleOverride = null;
 	c.tohRoleReceivedAt = 0;
@@ -139,6 +145,7 @@ function actor(clientId) {
 	c.wireConnection();
 	const a = {
 		c,
+		deckUpdates,
 		events,
 		clientId,
 		setState(next) {
@@ -202,6 +209,7 @@ for (const a of actors)
 			});
 		}
 for (const a of actors) a.setState(game(a, GameState.LOBBY));
+assert.equal(clients[0].deckUpdates.at(-1).hostSettings, null, 'Decky waits for a host packet');
 for (const a of clients) a.setState(game(a));
 host.setState(game(host));
 assert.equal(packets.length, 0, 'Closed data channels must not be recorded as successful sends');
@@ -260,6 +268,10 @@ assert.equal(packets.filter((p) => p.data.type === 'toh4e-roster').length, initi
 assert.equal(packets.filter((p) => p.data.type === 'toh4e-lobby').length, initialCatalogues + 3, 'Catalogue is refreshed before client expiry');
 
 const first = clients[0];
+assert.equal(first.deckUpdates.at(-1).hostSettings.tohNeutralKillerHaunting, true);
+assert.equal(first.deckUpdates.at(-1).lobbyCode, 'ABCDEF');
+assert.equal(first.deckUpdates.at(-1).hostId, 100);
+assert.equal(clients[1].deckUpdates.length, 0, 'No Decky publications on desktop');
 const rolePacket = { type: 'toh4e-role', lobbyCode: 'ABCDEF', targetClientId: 101, targetPlayerId: 1, role: roles[1] };
 first.c.onPeerData('102', rolePacket);
 assert.equal(first.c.snapshot.tohRole.isKiller, true, 'Non-host role packet rejected even in detected TOH lobby');
@@ -283,6 +295,7 @@ assert.equal(first.c.snapshot.tohRole, null, 'Read failure revokes previous role
 host.setState(game(host));
 assert.equal(first.c.snapshot.tohRole.isKiller, true);
 first.events.emit('peerClosed', '100');
+assert.equal(first.deckUpdates.at(-1).hostSettings, null, 'A closed host connection invalidates the comparison');
 assert.equal(first.c.snapshot.tohRole, null);
 host.events.emit('peerReady', '101');
 assert.equal(first.c.snapshot.tohRole.isKiller, true, 'Same socket reconnect resends unchanged role');
@@ -355,7 +368,10 @@ for (const a of clients) {
 	assert.equal(a.c.activeLobbySettings.tohGhostRoles.Coyote, false, 'Non-host cannot change individual permissions');
 }
 moved.players[0].name = 'Former host';
+assert.equal(first.deckUpdates.at(-1).hostSettings.tohGhostRoles.Jackal, true);
 first.setState(moved);
+assert.equal(first.deckUpdates.at(-1).hostSettings, null, 'Host migration cannot reuse the old host settings');
+assert.equal(first.deckUpdates.at(-1).hostId, 102);
 assert.equal(first.c.snapshot.toh4eLobby, false, 'Host migration clears old detection');
 assert.deepEqual(Array.from(first.c.snapshot.tohRoleCatalog), [], 'Host migration clears old catalogue');
 first.c.onPeerData('100', rolePacket);

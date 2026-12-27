@@ -7,6 +7,7 @@ import { isPlayerImpostor } from '../common/Impostor';
 import { NOS_IMPOSTOR_RADIO_KIND } from '../common/nosRadio';
 import type { ILobbySettings, ISettings, SocketConfig } from '../common/ISettings';
 import { IpcMessages, IpcRendererMessages } from '../common/ipc-messages';
+import { steamDeckLobby, type SteamDeckVoiceState } from '../common/steamDeckLobby';
 import { defaultVoiceServerUrl, normalizeVoiceServerUrl } from '../common/voiceServerUrl';
 import settingsStore, { currentSettings, setSetting, setVoiceServer } from './settingsStore';
 import type { SpeechDictionaryContext } from './localSpeechSettings';
@@ -42,7 +43,7 @@ export function startSteamDeckControls(contents: WebContents, readGame: () => Sp
 		stdio: ['pipe', 'pipe', 'inherit'],
 	});
 	const messages = createInterface({ input: controls.stdout });
-	const emptyVoice = { ready: false, muted: false, deafened: false, connected: false };
+	const emptyVoice: SteamDeckVoiceState = { ready: false, muted: false, deafened: false, connected: false };
 	let voice = emptyVoice;
 	let xid: string | undefined;
 	let ready = false;
@@ -74,7 +75,7 @@ export function startSteamDeckControls(contents: WebContents, readGame: () => Sp
 		return (game.players ?? []).filter((player) => !player.isLocal && !player.isDummy && !player.disconnected);
 	}
 
-	function getState() {
+	function getState(forDecky = false) {
 		const settings = currentSettings();
 		const {
 			masterVolume,
@@ -103,7 +104,12 @@ export function startSteamDeckControls(contents: WebContents, readGame: () => Sp
 			};
 		});
 		return {
-			...voice,
+			ready: voice.ready,
+			connected: voice.connected,
+			muted: voice.muted,
+			deafened: voice.deafened,
+			speakerMuted: !contents.isDestroyed() && contents.audioMuted,
+			lobby: forDecky ? steamDeckLobby(game, settings, voice) : undefined,
 			radioAvailable: radioAvailable(game),
 			masterVolume,
 			overlayPosition,
@@ -144,6 +150,11 @@ export function startSteamDeckControls(contents: WebContents, readGame: () => Sp
 			case 'mute':
 				if (value !== undefined || !voice.ready || contents.isDestroyed()) return false;
 				contents.send(action === 'refresh' ? IpcRendererMessages.REFRESH_VOICE : IpcRendererMessages.TOGGLE_MUTE);
+				return true;
+			case 'speaker-mute':
+				if ((value !== 'true' && value !== 'false') || !voice.ready || contents.isDestroyed()) return false;
+				// Mute only this window's playback. Deafen would also disable the outgoing microphone.
+				contents.audioMuted = value === 'true';
 				return true;
 			case 'volume':
 				if (!/^\d{1,3}$/.test(value) || Number(value) > 200) return false;
@@ -200,7 +211,7 @@ export function startSteamDeckControls(contents: WebContents, readGame: () => Sp
 	}
 
 	const closeSocket = startSteamDeckControlSocket(
-		() => ({ ...getState(), sharedSpeech: localSpeechStatus() }),
+		() => ({ ...getState(true), sharedSpeech: localSpeechStatus() }),
 		applyControl,
 		readGame
 	);

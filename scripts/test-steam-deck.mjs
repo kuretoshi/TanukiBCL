@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import { createRequire } from 'node:module';
+import { PassThrough } from 'node:stream';
 import { mock } from 'node:test';
 import { build } from 'esbuild';
 import { join } from 'node:path';
@@ -197,3 +199,115 @@ try {
 	mock.timers.reset();
 }
 console.log('PASS Steam Deck radio keeps its route while held and fails closed if the input disappears');
+
+// Run the real socket handlers with a stand-in for the GTK child and the Electron window.
+const controlsBundle = await build({
+	stdin: {
+		contents: `
+			export { startSteamDeckControls } from './src/main/steamDeckControls';
+			export { defaultLobbySettings } from './src/common/defaultLobbySettings';
+			export { GameState } from './src/common/AmongUsState';
+		`,
+		resolveDir: process.cwd(),
+	},
+	platform: 'node',
+	format: 'cjs',
+	bundle: true,
+	write: false,
+	define: { 'process.resourcesPath': '"/app"', 'process.env.BETTERCREWLINK_GAME_DISPLAY': '":1"' },
+	external: ['./settingsStore', './steamDeckControlSocket', './localStoneSpeech'],
+});
+const require = createRequire(import.meta.url);
+const childProcess = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stdin: new PassThrough() });
+const fixture = { exports: {} };
+let readControls, applyControl;
+const substitutes = {
+	'node:child_process': { spawn: () => childProcess },
+	'./settingsStore': { currentSettings: () => settings, onDidAnyChange: () => () => {} },
+	'./localStoneSpeech': { localSpeechStatus: () => ({}) },
+	'./steamDeckControlSocket': {
+		startSteamDeckControlSocket: (read, apply) => {
+			readControls = read;
+			applyControl = apply;
+		},
+	},
+};
+new Function('module', 'require', controlsBundle.outputFiles[0].text)(fixture, (id) => substitutes[id] ?? require(id));
+const { startSteamDeckControls, defaultLobbySettings, GameState } = fixture.exports;
+const settings = {
+	serverURL: 'https://example.com',
+	serverURLs: [],
+	playerConfigMap: {},
+	masterVolume: 143,
+	myLobbySettings: { ...defaultLobbySettings, maxDistance: 7 },
+};
+const contents = Object.assign(new EventEmitter(), {
+	ipc: new EventEmitter(),
+	isDestroyed: () => false,
+	audioMuted: false,
+	send: mock.fn(),
+});
+const game = {
+	gameState: GameState.LOBBY,
+	lobbyCode: 'ABCDEF',
+	hostId: 11,
+	clientId: 22,
+	players: [{ clientId: 11, name: 'ホスト役' }],
+};
+startSteamDeckControls(contents, () => ({ state: game }));
+assert.equal(applyControl('speaker-mute true'), false, 'Audio is not ready');
+assert.equal(readControls().lobby.received, false);
+const voice = {
+	ready: true,
+	connected: true,
+	muted: false,
+	deafened: false,
+	lobbyCode: game.lobbyCode,
+	hostId: 11,
+	hostSettings: { ...defaultLobbySettings, maxDistance: 3.5, extra: 'unrelated' },
+};
+contents.ipc.emit('STEAM_DECK_VOICE_STATE', {}, voice);
+const lobby = () => readControls().lobby;
+assert.equal(lobby().code, 'ABCDEF');
+assert.equal(lobby().hostName, 'ホスト役');
+assert.deepEqual(lobby().groups[0].rows[0], { label: 'ボイスの距離', host: '3.5', mine: '7' });
+settings.hideCode = true;
+assert.doesNotMatch(JSON.stringify(readControls()), /ABCDEF|unrelated/);
+settings.hideCode = false;
+game.lobbyCode = 'UVWXYZ';
+assert.equal(lobby().groups[0].rows[0].host, null);
+game.lobbyCode = 'ABCDEF';
+game.hostId = 33;
+assert.equal(lobby().received, false);
+game.hostId = game.clientId;
+game.isHost = true;
+assert.equal(lobby().hostName, '自分');
+assert.equal(lobby().groups[0].rows[0].host, '7');
+game.mod = 'NoS';
+game.nosAddonIds = ['UchuAddon'];
+assert.deepEqual(
+	lobby()
+		.groups.slice(-3)
+		.map((group) => group.title),
+	['NoS', 'UchuAddon', '公開ロビー']
+);
+game.mod = 'SUPER_NEW_ROLES';
+assert.ok(lobby().groups.some((group) => group.title === 'SNR'));
+game.gameState = GameState.MENU;
+assert.equal(lobby().code, null);
+assert.equal(lobby().received, false);
+assert.equal(lobby().groups[0].rows[0].mine, '7');
+for (const invalid of ['speaker-mute', 'speaker-mute 1', 'speaker-mute true extra']) {
+	assert.equal(applyControl(invalid), false);
+}
+for (const muted of [true, false]) {
+	assert.equal(applyControl('speaker-mute ' + muted), true);
+	assert.equal(readControls().speakerMuted, muted);
+	assert.equal(readControls().muted, false);
+	assert.equal(readControls().masterVolume, 143);
+}
+assert.equal(contents.send.mock.callCount(), 0, 'Speaker muting cannot toggle the microphone or deafen');
+assert.equal(applyControl('mute'), true);
+assert.deepEqual(contents.send.mock.calls[0].arguments, ['TOGGLE_MUTE']);
+childProcess.stdout.end();
+console.log('PASS Decky lobby comparison, code privacy, MOD sections and independent speaker mute');

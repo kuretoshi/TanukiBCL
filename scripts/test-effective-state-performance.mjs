@@ -11,6 +11,7 @@ async function bundle(entry) {
 
 const { GameState } = await bundle('src/common/AmongUsState.ts');
 const { defaultLobbySettings } = await bundle('src/common/defaultLobbySettings.ts');
+const { isTanukiSpeechMuted } = await bundle('src/common/tanukiAddon.ts');
 const impostor = await bundle('src/common/Impostor.ts');
 const toh = await bundle('src/common/TohRole.ts');
 const source = ts.createSourceFile(
@@ -29,6 +30,7 @@ const names = new Set([
 	'onPeerData',
 	'syncNosPseudocide',
 	'updatePeerAudio',
+	'updateCloneTalking',
 	'publishMobileAndObs',
 	'patch',
 ]);
@@ -58,6 +60,7 @@ function makeController(initialState) {
 		gameStore: { getSnapshot: () => ({ gameState: state }) },
 		Date: { now: () => now },
 		voiceJammingFor: () => undefined,
+		isTanukiSpeechMuted,
 		isToh4eHostName: () => false,
 		voiceHearingDistance: (value) => {
 			distanceStates.push(value);
@@ -101,6 +104,8 @@ function makeController(initialState) {
 		setJammed() {},
 		setMaxDistance() {},
 		hasPeer: () => true,
+		isCloneTalking: () => false,
+		speechAnnouncement: () => ({}),
 		silencePeersExcept() {},
 		applyVoiceAudio: (_peer, value) => {
 			audioStates.push(value);

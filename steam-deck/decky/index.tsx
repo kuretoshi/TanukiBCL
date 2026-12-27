@@ -12,8 +12,10 @@ import {
 	ToggleField,
 } from '@decky/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { SteamDeckLobby } from '../../src/common/steamDeckLobby';
 import { defaultVoiceServerUrl, normalizeVoiceServerUrl } from '../../src/common/voiceServerUrl';
 import AppUpdate from './AppUpdate';
+import LobbySettings from './LobbySettings';
 import SpeechDictionary from './SpeechDictionary';
 
 const positions = [
@@ -32,6 +34,8 @@ type State = {
 	ready: boolean;
 	muted: boolean;
 	deafened: boolean;
+	speakerMuted?: boolean;
+	lobby?: SteamDeckLobby;
 	connected: boolean;
 	radioAvailable?: boolean;
 	masterVolume: number;
@@ -53,13 +57,15 @@ type Control =
 	| [action: 'player-volume', id: number, volume: number]
 	| [action: 'player-mute', id: number, muted: boolean]
 	| [action: 'position' | 'server', value: string]
-	| [action: 'compact' | 'lobby-voice-effect' | 'shared-speech' | 'impostor-radio', value: boolean];
+	| [action: 'compact' | 'lobby-voice-effect' | 'shared-speech' | 'impostor-radio' | 'speaker-mute', value: boolean];
 
 const controls = callable<Control, { ok: boolean; state?: State } | null>('controls');
 
 function Content() {
 	const [state, setState] = useState<State | null>();
 	const [settingsOpen, setSettingsOpen] = useState(false);
+	const [lobbyOpen, setLobbyOpen] = useState(false);
+	const [lobbyFresh, setLobbyFresh] = useState(false);
 	const [updateOpen, setUpdateOpen] = useState(false);
 	const [playersOpen, setPlayersOpen] = useState(false);
 	const [effectsOpen, setEffectsOpen] = useState(false);
@@ -75,7 +81,11 @@ function Content() {
 	const pendingAction = useRef(Promise.resolve<unknown>(undefined));
 
 	useEffect(() => {
-		if (!visible) return;
+		if (!visible) {
+			// Wait for a fresh response before showing a code from a previous quick access session.
+			setLobbyFresh(false);
+			return;
+		}
 		let disposed = false;
 		let timer: ReturnType<typeof setTimeout>;
 		async function poll() {
@@ -84,6 +94,7 @@ function Content() {
 			if (disposed) return;
 			if (lastRevision === revision.current && lastRevision === settledRevision.current) {
 				setState(response?.state ?? null);
+				setLobbyFresh(true);
 			}
 			timer = setTimeout(poll, 650);
 		}
@@ -140,6 +151,7 @@ function Content() {
 	}
 
 	const muted = state?.muted || state?.deafened;
+	const lobby = visible && lobbyFresh ? state?.lobby : undefined;
 	const status =
 		state === undefined
 			? 'ベタクルに接続中'
@@ -156,6 +168,21 @@ function Content() {
 			<PanelSectionRow>
 				<div aria-live="polite">{actionError || status}</div>
 			</PanelSectionRow>
+			{state && state.speakerMuted === undefined && (
+				<PanelSectionRow>ロビー情報とスピーカーミュートを使うには、ベタクル本体も更新してください。</PanelSectionRow>
+			)}
+			{lobby && (
+				<PanelSectionRow>
+					<div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+						<span>ロビーコード</span>
+						{lobby.code ? (
+							<strong style={{ fontSize: 20, letterSpacing: '0.12em' }}>{lobby.code}</strong>
+						) : (
+							<span>{lobby.inLobby ? '非表示' : '未参加'}</span>
+						)}
+					</div>
+				</PanelSectionRow>
+			)}
 			<PanelSectionRow>
 				<ButtonItem layout="below" disabled={!state?.ready} onClick={() => void act('refresh')}>
 					更新
@@ -163,9 +190,20 @@ function Content() {
 			</PanelSectionRow>
 			<PanelSectionRow>
 				<ButtonItem layout="below" disabled={!state?.ready} onClick={() => void act('mute')}>
-					{muted ? 'ミュート解除' : 'ミュート'}
+					{state?.deafened ? '通話ミュート解除' : muted ? 'マイクミュート解除' : 'マイクミュート'}
 				</ButtonItem>
 			</PanelSectionRow>
+			{state?.speakerMuted !== undefined && (
+				<PanelSectionRow>
+					<ButtonItem
+						layout="below"
+						disabled={!state.ready || state.deafened}
+						onClick={() => void act('speaker-mute', !state.speakerMuted)}
+					>
+						{state.deafened ? '通話ミュート中' : state.speakerMuted ? 'スピーカーミュート解除' : 'スピーカーミュート'}
+					</ButtonItem>
+				</PanelSectionRow>
+			)}
 			{(state?.radioAvailable || radioHeld) && (
 				<PanelSectionRow>
 					<div onPointerLeave={() => setRadioHeld(false)}>
@@ -189,6 +227,14 @@ function Content() {
 					</div>
 				</PanelSectionRow>
 			)}
+			{lobby && (
+				<PanelSectionRow>
+					<ButtonItem layout="below" onClick={() => setLobbyOpen((open) => !open)}>
+						{lobbyOpen ? 'ロビー設定を閉じる' : 'ロビー設定'}
+					</ButtonItem>
+				</PanelSectionRow>
+			)}
+			{lobbyOpen && lobby && <LobbySettings lobby={lobby} />}
 			<PanelSectionRow>
 				<ButtonItem layout="below" disabled={!state?.players} onClick={() => setPlayersOpen((open) => !open)}>
 					{playersOpen ? 'プレイヤー別音量を閉じる' : 'プレイヤー別音量'}
