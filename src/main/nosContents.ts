@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { createJimp } from '@jimp/core';
 import png from '@jimp/js-png';
 import { indexNosAddonImages, readNosZipImage, type NosZipImage } from './nosAddonImages';
+import { cosmeticPath, nosLocalImage } from './cosmeticPaths';
 import type { AmongUsState, Player } from '../common/AmongUsState';
 import type { NosPlayerData } from '../common/NosSnapshot';
 
@@ -39,6 +40,7 @@ interface Asset {
 /** Read the game's exported manifest and serve only its locally registered PNGs. */
 export class NosContentsTracker {
 	private nextRead = 0;
+	private gameDirectory = '';
 	private signature = '';
 	private result?: AmongUsState['nosLoadedContents'];
 	private assets = new Map<string, Asset>();
@@ -52,9 +54,12 @@ export class NosContentsTracker {
 	private addonImages?: Map<string, ReadonlyMap<string, NosZipImage>>;
 
 	update(gameDirectory: string): NonNullable<AmongUsState['nosLoadedContents']> {
-		const file = path.join(gameDirectory, 'BepInEx', 'MoreCosmic', 'LoadedContents.json');
-		if (this.result?.path === file && Date.now() < this.nextRead) return this.result;
+		if (this.result && this.gameDirectory === gameDirectory && Date.now() < this.nextRead) return this.result;
+		this.gameDirectory = gameDirectory;
 		this.nextRead = Date.now() + 2000;
+		const file =
+			cosmeticPath(gameDirectory, 'BepInEx', 'MoreCosmic', 'LoadedContents.json') ??
+			path.join(gameDirectory, 'BepInEx', 'MoreCosmic', 'LoadedContents.json');
 		try {
 			const stat = fs.statSync(file);
 			if (stat.size > 4 * 1024 * 1024) throw new Error('ファイルが4MBを超えています');
@@ -95,9 +100,9 @@ export class NosContentsTracker {
 
 	private localFile(base: string, address: string): string | undefined {
 		try {
-			const file = fs.realpathSync(
-				path.resolve(this.root, base.replace(/[\\/]/g, path.sep), address.replace(/[\\/]/g, path.sep))
-			);
+			const local = nosLocalImage(this.root, base, address);
+			if (!local) return;
+			const file = fs.realpathSync(local);
 			const relative = path.relative(this.root, file);
 			if (
 				!relative ||
@@ -138,7 +143,9 @@ export class NosContentsTracker {
 				const findImage = (address: string) =>
 					typeof costume.RelatedRawLocalPath === 'string'
 						? this.localFile(costume.RelatedRawLocalPath, address)
-						: (this.addonImages ??= indexNosAddonImages(this.root)).get(id)?.get(address.replace(/\\/g, '/'));
+						: (this.addonImages ??= indexNosAddonImages(this.root))
+								.get(id)
+								?.get(address.replace(/\\/g, '/').toLowerCase());
 				const file = findImage(image.Address);
 				if (!file) continue;
 				const extra = typeof image.ExAddress === 'string' ? findImage(image.ExAddress) : undefined;
@@ -197,7 +204,13 @@ export class NosContentsTracker {
 		const result: NonNullable<Player['nosCosmetics']> = {};
 		const color = [player.colorR, player.colorG, player.colorB].join(',');
 		for (const kind of ['skin', 'hat', 'visor'] as const) {
-			const parts = this.costumes.get(`${kind}:${player[kind]?.name ?? ''}`);
+			const id = player[kind]?.name ?? '';
+			let parts = this.costumes.get(`${kind}:${id}`);
+			// MoreCosmic can publish a skin as a hat product in the skin slot.
+			if (!parts && kind === 'skin' && id.startsWith('noshat_')) {
+				const hat = this.costumes.get('hat:' + id)?.hat;
+				if (hat) parts = { skin: hat };
+			}
 			if (parts)
 				for (const [part, key] of Object.entries(parts)) {
 					const tint = this.assets.get(key)?.adaptive ? color : '1,1,1';

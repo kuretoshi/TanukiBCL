@@ -22,7 +22,9 @@ const bundled = await build({
 	write: false,
 });
 await writeFile(join(cache, 'mapping.mjs'), bundled.outputFiles[0].contents);
-const { isSnrSecondaryLayout, readSnrSecondaryCosmetics } = await import(pathToFileURL(join(cache, 'mapping.mjs')));
+const { isSnrSecondaryLayout, readSnrSecondaryCosmetics, protonCosmeticResult } = await import(
+	pathToFileURL(join(cache, 'mapping.mjs'))
+);
 const trackerBundle = await build({
 	entryPoints: ['src/main/snrLiveTracker.ts'],
 	bundle: true,
@@ -95,8 +97,7 @@ for (const name of (await readdir('tools/SnrRoleReader')).filter(
 			['-c', `safe.directory=${process.cwd().replaceAll('\\', '/')}`, 'show', 'HEAD:tools/SnrRoleReader/Program.cs'],
 			{ encoding: 'utf8' }
 		);
-	if (name === 'Program.cs')
-		source = source.replace('process.ProcessName != "Among Us"', 'process.ProcessName != "SnrCostumeFixture"');
+	if (name === 'Program.cs') source = source.replaceAll('"Among Us"', '"SnrCostumeFixture"');
 	if (name.endsWith('.csproj'))
 		source = source.replace('win-x86', 'win-x64').replace('<SelfContained>true', '<SelfContained>false');
 	await writeFile(join(helper, name), source);
@@ -180,9 +181,9 @@ try {
 	const player = { ...JSON.parse(ready), disconnected: false };
 	handle = memoryjs.openProcess(child.pid);
 	const read = (address, length) => memoryjs.readBuffer(handle.handle, address, length);
-	const capture = () =>
+	const capture = (argument = String(child.pid)) =>
 		JSON.parse(
-			execFileSync('dotnet', [join(helper, 'bin/Release/net8.0/win-x64/SnrRoleReader.dll'), String(child.pid)], {
+			execFileSync('dotnet', [join(helper, 'bin/Release/net8.0/win-x64/SnrRoleReader.dll'), argument], {
 				windowsHide: true,
 				encoding: 'utf8',
 				timeout: 45000,
@@ -194,6 +195,18 @@ try {
 		await reply;
 	};
 	const first = capture();
+	const wine = capture('--proton-cosmetics');
+	assert.deepEqual(Object.keys(wine).sort(), ['pid', 'secondaryCosmetics', 'status']);
+	const mapped = protonCosmeticResult(wine, 12345);
+	assert.equal(protonCosmeticResult({ ...wine, pid: wine.pid + 1 }, 12345), undefined);
+	const deck = new SnrLiveTracker(async () => mapped);
+	assert.ok(deck.accept(12345, mapped));
+	assert.equal(deck.update(12345, 'deck', read).size, 0);
+	assert.deepEqual(deck.cosmetics(player, read), {
+		snrHat2Id: 'Modded_Fixture_Hat',
+		snrVisor2Id: 'Modded_Fixture_Visor',
+	});
+	console.log('PASS Proton cosmetics only: separate Linux/Wine PIDs, second hat and visor without role data');
 	assert.equal(first.status, 'ok', JSON.stringify(first));
 	assert.deepEqual(first.players, [], 'Uninitialized role array is independent from costumes');
 	assert.ok(isSnrSecondaryLayout(first.secondaryCosmetics, child.pid));

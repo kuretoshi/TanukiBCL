@@ -8,7 +8,10 @@ using System.Text.Json;
 var diagnostics = new List<object>();
 try
 {
-    int pid = int.Parse(args[0]);
+    // The dedicated SNR Proton prefix has its own Windows PID namespace.
+    // Only accept a unique game in that prefix, and publish cosmetics alone.
+    bool costumesOnly = args is ["--proton-cosmetics"];
+    int pid = costumesOnly ? Process.GetProcessesByName("Among Us").Single().Id : int.Parse(args[0]);
     using var process = Process.GetProcessById(pid);
     if (process.ProcessName != "Among Us") throw new InvalidOperationException("Among Us process required");
     long started = process.StartTime.ToUniversalTime().Ticks;
@@ -29,6 +32,12 @@ try
     SnrSecondaryCosmetics? independentCosmetics = null;
     try { independentCosmetics = SnrSecondaryCosmetics.Resolve(runtime, target, pid); }
     catch (Exception error) { diagnostics.Add(new { secondaryCosmetics = error.Message }); }
+    if (costumesOnly)
+    {
+        if (independentCosmetics is null || process.HasExited) throw new InvalidOperationException("SNR costumes unavailable");
+        Console.WriteLine(JsonSerializer.Serialize(new { status = "ok", pid, secondaryCosmetics = independentCosmetics.Layout }));
+        return;
+    }
     SnrPlayerSource source;
     try { source = SnrPlayerSource.Resolve(runtime, diagnostics); }
     catch when (independentCosmetics is not null)

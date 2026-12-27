@@ -25,7 +25,8 @@ export function getSteamDeckModLaunch(args: string[], home = homedir()) {
 	const gameIndex = launchArgs.findIndex((arg) => /(?:^|[\\/])Among Us\.exe$/i.test(arg));
 	if (gameIndex < 0) throw new Error('Steam did not specify the Among Us executable.');
 	launchArgs[gameIndex] = game;
-	return { gameDirectory, game, launchArgs };
+	const modId = mod === 'nos' ? 'NoS' : 'SUPER_NEW_ROLES';
+	return { gameDirectory, game, launchArgs, modId } as const;
 }
 
 export function launchSteamDeckGame([executable, ...args]: string[]) {

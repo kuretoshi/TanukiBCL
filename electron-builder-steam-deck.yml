@@ -16,6 +16,11 @@ extraResources:
     to: speech-ja
   - from: steam-deck/controls.py
     to: steam-deck/controls.py
+  - from: out/debug-reader/x64
+    to: snr-reader
+    filter:
+      - "**/*"
+      - "!**/*.pdb"
   - from: out/nos-reader/steam-deck
     to: nos-reader
     filter:
