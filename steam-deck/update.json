@@ -1,14 +1,14 @@
 {
   "version": "3.2.83",
-  "revision": 1,
+  "revision": 2,
   "assets": {
     "app": {
-      "size": 225043575,
-      "sha256": "0ceca3afb2de46d762e40b7f7041f979db329cc830feb3e4febe5356fa1be243"
+      "size": 225042032,
+      "sha256": "490a2ef0cf5adf96d147398324ba9f1c0efaf8a1c2e8c28a8c4cdcdec7176694"
     },
     "plugin": {
-      "size": 34996,
-      "sha256": "fd59f3704bbd99ef0a8e9bd2606f45a0e08caf3b8db13cc6e18f22225bd281be"
+      "size": 35857,
+      "sha256": "bb5a88dc507ea8b0dca23bdd960828b39a5137f00c2f21831f18a009e67f2a13"
     }
   }
 }
