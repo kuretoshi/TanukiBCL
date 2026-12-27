@@ -9,6 +9,7 @@ export default function LobbySettings({ lobby }: { lobby: SteamDeckLobby }) {
 					{lobby.inLobby ? (
 						<>
 							<div>ホスト（{lobby.hostName}）</div>
+							{lobby.self && <div>ロビーに戻ると編集できます。</div>}
 							{!lobby.received && <div>ホストの設定を受信待ち</div>}
 						</>
 					) : (

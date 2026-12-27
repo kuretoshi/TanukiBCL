@@ -20,6 +20,7 @@ import VideocamIcon from '@mui/icons-material/Videocam';
 import ContactSupportIcon from '@mui/icons-material/ContactSupport';
 import { InquiryForm } from '../InquiryForm';
 import { ILobbySettings } from '../../common/ISettings';
+import { RADIO_ONLY_BACKUP_KEYS, RADIO_ONLY_FORCED_SETTINGS } from '../../common/radioOnlySettings';
 import { GameState } from '../../common/AmongUsState';
 import { IpcHandlerMessages } from '../../common/ipc-messages';
 import { GameStateContext, SettingsContext } from '../state/contexts';
@@ -53,29 +54,6 @@ type CategoryId =
 
 const MY_LOBBY_COMMIT_DELAY = 750;
 const RADIO_ONLY_BACKUP_KEY = 'tanukibcl.impostorRadioOnlyBackup';
-const RADIO_ONLY_FORCED_SETTINGS: Partial<ILobbySettings> = {
-	impostorRadioOnlyMode: true,
-	impostorRadioEnabled: true,
-	meetingGhostOnly: true,
-	deadOnly: false,
-	wallsBlockAudio: false,
-	visionHearing: false,
-	voiceEffectEnabled: false,
-	hearImpostorsInVents: false,
-	impostersHearImpostersInvent: false,
-	commsSabotage: false,
-	hearThroughCameras: false,
-	snrJumboVoice: false,
-	snrPushReverb: true,
-	jackalHearOutsideVents: false,
-	jackalTalkInVents: false,
-	jackalRadioEnabled: false,
-	sidekickHearOutsideVents: false,
-	sidekickTalkInVents: false,
-};
-const RADIO_ONLY_BACKUP_KEYS = Object.keys(RADIO_ONLY_FORCED_SETTINGS).filter(
-	(key) => key !== 'impostorRadioOnlyMode'
-) as (keyof ILobbySettings)[];
 
 export interface SettingsPanelProps {
 	t: TFunction;

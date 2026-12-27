@@ -12,9 +12,10 @@ import {
 	ToggleField,
 } from '@decky/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SteamDeckLobby } from '../../src/common/steamDeckLobby';
+import type { LobbyInput, SteamDeckLobby } from '../../src/common/steamDeckLobby';
 import { defaultVoiceServerUrl, normalizeVoiceServerUrl } from '../../src/common/voiceServerUrl';
 import AppUpdate from './AppUpdate';
+import LobbyEditor from './LobbyEditor';
 import LobbySettings from './LobbySettings';
 import SpeechDictionary from './SpeechDictionary';
 
@@ -54,6 +55,7 @@ type State = {
 type Control =
 	| [action: 'state' | 'refresh' | 'mute']
 	| [action: 'volume' | 'voice-effect-strength' | 'snr-reverb-strength', value: number]
+	| [action: 'lobby-set', edit: [session: string, key: string, value: LobbyInput]]
 	| [action: 'player-volume', id: number, volume: number]
 	| [action: 'player-mute', id: number, muted: boolean]
 	| [action: 'position' | 'server', value: string]
@@ -152,6 +154,7 @@ function Content() {
 
 	const muted = state?.muted || state?.deafened;
 	const lobby = visible && lobbyFresh ? state?.lobby : undefined;
+	const editSession = lobby?.editSession;
 	const status =
 		state === undefined
 			? 'ベタクルに接続中'
@@ -230,11 +233,21 @@ function Content() {
 			{lobby && (
 				<PanelSectionRow>
 					<ButtonItem layout="below" onClick={() => setLobbyOpen((open) => !open)}>
-						{lobbyOpen ? 'ロビー設定を閉じる' : 'ロビー設定'}
+						{lobbyOpen ? 'ロビー設定を閉じる' : editSession ? 'ロビー設定を編集' : 'ロビー設定'}
 					</ButtonItem>
 				</PanelSectionRow>
 			)}
-			{lobbyOpen && lobby && <LobbySettings lobby={lobby} />}
+			{lobbyOpen &&
+				lobby &&
+				(editSession ? (
+					<LobbyEditor
+						key={editSession}
+						lobby={lobby}
+						save={(key, value) => act('lobby-set', [editSession, key, value])}
+					/>
+				) : (
+					<LobbySettings lobby={lobby} />
+				))}
 			<PanelSectionRow>
 				<ButtonItem layout="below" disabled={!state?.players} onClick={() => setPlayersOpen((open) => !open)}>
 					{playersOpen ? 'プレイヤー別音量を閉じる' : 'プレイヤー別音量'}

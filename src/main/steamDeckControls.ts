@@ -13,6 +13,7 @@ import settingsStore, { currentSettings, setSetting, setVoiceServer } from './se
 import type { SpeechDictionaryContext } from './localSpeechSettings';
 import { localSpeechStatus, setLocalSpeech } from './localStoneSpeech';
 import { startSteamDeckControlSocket } from './steamDeckControlSocket';
+import { createLobbyEditor } from './steamDeckLobbyEditor';
 import { createSteamDeckRadioHold } from './steamDeckRadio';
 
 const overlayPositions = new Set(['left', 'right', 'top', 'bottom_left', 'left1', 'right1', 'hidden']);
@@ -45,6 +46,7 @@ export function startSteamDeckControls(contents: WebContents, readGame: () => Sp
 	const messages = createInterface({ input: controls.stdout });
 	const emptyVoice: SteamDeckVoiceState = { ready: false, muted: false, deafened: false, connected: false };
 	let voice = emptyVoice;
+	const editor = createLobbyEditor();
 	let xid: string | undefined;
 	let ready = false;
 	const radio = createSteamDeckRadioHold((pressed, pending) => {
@@ -85,7 +87,8 @@ export function startSteamDeckControls(contents: WebContents, readGame: () => Sp
 			snrPushReverbStrength,
 			myLobbySettings,
 		} = settings;
-		const { state: game } = readGame();
+		const context = readGame();
+		const { state: game } = context;
 		const lobbyVoiceEffect = game?.isHost
 			? { enabled: myLobbySettings.voiceEffectEnabled, editable: canEditLobbyVoiceEffect(game, myLobbySettings) }
 			: undefined;
@@ -109,7 +112,7 @@ export function startSteamDeckControls(contents: WebContents, readGame: () => Sp
 			muted: voice.muted,
 			deafened: voice.deafened,
 			speakerMuted: !contents.isDestroyed() && contents.audioMuted,
-			lobby: forDecky ? steamDeckLobby(game, settings, voice) : undefined,
+			lobby: forDecky ? steamDeckLobby(game, settings, voice, editor.session(context)) : undefined,
 			radioAvailable: radioAvailable(game),
 			masterVolume,
 			overlayPosition,
@@ -130,6 +133,9 @@ export function startSteamDeckControls(contents: WebContents, readGame: () => Sp
 	}
 
 	function applyControl(line: string): boolean {
+		if (line.startsWith('lobby-set ')) {
+			return editor.apply(readGame(), voice, line.slice('lobby-set '.length));
+		}
 		const [action, value, extra] = line.split(' ');
 		if (extra !== undefined) return false;
 		switch (action) {

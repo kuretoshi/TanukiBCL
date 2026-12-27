@@ -1,4 +1,6 @@
 import { GameState, type AmongUsState } from './AmongUsState';
+import { RADIO_ONLY_FORCED_SETTINGS } from './radioOnlySettings';
+import { tohGhostRoleEnabled, tohGhostRoleGroups } from './TohGhostRoles';
 import { defaultLobbySettings } from './defaultLobbySettings';
 import type { ILobbySettings, ISettings } from './ISettings';
 import { displayHostName, isToh4eHostName } from './Mods';
@@ -14,7 +16,19 @@ export interface SteamDeckVoiceState {
 }
 
 type Setting = [label: string, key: keyof ILobbySettings];
-type Group = { title: string; rows: { label: string; host: string | null; mine: string }[] };
+export type LobbyInput = boolean | number | string;
+export type LobbyEdit = { key: keyof ILobbySettings; value: LobbyInput; locked?: boolean };
+type Group = { title: string; rows: { label: string; host: string | null; mine: string; edit?: LobbyEdit }[] };
+
+function editField(settings: ILobbySettings, key: keyof ILobbySettings): LobbyEdit | undefined {
+	const value = settings[key] ?? defaultLobbySettings[key];
+	if (typeof value !== 'boolean' && typeof value !== 'string' && typeof value !== 'number') return;
+	const locked =
+		settings.impostorRadioOnlyMode &&
+		(key === 'maxDistance' ||
+			(key !== 'impostorRadioOnlyMode' && key !== 'snrPushReverb' && Object.hasOwn(RADIO_ONLY_FORCED_SETTINGS, key)));
+	return { key, value, locked };
+}
 
 function valueText(settings: ILobbySettings, key: keyof ILobbySettings): string {
 	const value = settings[key] ?? defaultLobbySettings[key];
@@ -44,7 +58,8 @@ function valueText(settings: ILobbySettings, key: keyof ILobbySettings): string 
 export function steamDeckLobby(
 	game: AmongUsState | undefined,
 	{ myLobbySettings: mine, hideCode }: Pick<ISettings, 'myLobbySettings' | 'hideCode'>,
-	voice: SteamDeckVoiceState
+	voice: SteamDeckVoiceState,
+	editSession?: string
 ) {
 	const inLobby =
 		!!game?.lobbyCode &&
@@ -61,11 +76,13 @@ export function steamDeckLobby(
 			? voice.hostSettings
 			: null;
 	const groups: Group[] = [];
+	let roleGroups;
 	function group(title: string, settings: Setting[]) {
 		const rows = settings.map(([label, key]) => ({
 			label,
 			host: host ? valueText(host, key) : null,
 			mine: valueText(mine, key),
+			...(editSession ? { edit: editField(mine, key) } : {}),
 		}));
 		groups.push({ title, rows });
 	}
@@ -124,6 +141,16 @@ export function steamDeckLobby(
 		]);
 	} else if (game?.mod === 'TOH4E' || isToh4eHostName(player?.name) || isToh4eHostName(player?.appearanceName)) {
 		group('TOH4E', [['幽霊の声が聞こえる役職', 'tohGhostRoles']]);
+		if (editSession) {
+			roleGroups = tohGhostRoleGroups(game?.tohRoleCatalog ?? []).map(({ label, roles }) => ({
+				label,
+				roles: roles.map(({ roleName, displayName }) => ({
+					key: roleName,
+					label: displayName,
+					checked: tohGhostRoleEnabled(mine, roleName),
+				})),
+			}));
+		}
 	}
 	group('公開ロビー', [
 		['ロビーを公開', 'publicLobby_on'],
@@ -132,6 +159,9 @@ export function steamDeckLobby(
 	]);
 	return {
 		inLobby,
+		self,
+		editSession,
+		roleGroups,
 		code: inLobby && !hideCode ? game.lobbyCode : null,
 		hostName: self ? '自分' : displayHostName(player?.name ?? '').slice(0, 64) || '不明',
 		received: !!host,

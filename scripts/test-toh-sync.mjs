@@ -31,6 +31,7 @@ const source = ts.createSourceFile(
 const controller = source.statements.find((n) => ts.isClassDeclaration(n) && n.name.text === 'VoiceController');
 const names = [
 	'onGameState',
+	'onSettings',
 	'onPeerData',
 	'publishDeckVoiceState',
 	'publishToh4eLobby',
@@ -78,6 +79,7 @@ function actor(clientId) {
 		IpcMessages: { STEAM_DECK_VOICE_STATE: 'deck-voice' },
 		ipcRenderer: { send: (channel, data) => deckUpdates.push(data) },
 		GameState,
+		VoiceController: { inputSignature: () => '' },
 		isToh4eHostName,
 		isTohRole,
 		isTohRoleCatalog,
@@ -360,8 +362,9 @@ assert.equal(
 host.setState(game(host));
 // Individual role settings use the existing authenticated host settings transport.
 const individualSettings = { ...defaultLobbySettings, haunting: true, tohGhostRoles: { Jackal: true, Coyote: false } };
-host.c.patch({ activeLobbySettings: individualSettings });
-host.c.broadcastLobbySettings();
+// Drive the same settings change event emitted by the Decky host editor.
+host.c.onSettings({ ...host.c.prev, obsOverlay: true, myLobbySettings: individualSettings });
+assert.equal(host.c.activeLobbySettings, individualSettings);
 for (const a of clients) {
 	assert.deepEqual(JSON.parse(JSON.stringify(a.c.activeLobbySettings.tohGhostRoles)), individualSettings.tohGhostRoles);
 	a.c.onPeerData('102', { ...individualSettings, tohGhostRoles: { Coyote: true } });

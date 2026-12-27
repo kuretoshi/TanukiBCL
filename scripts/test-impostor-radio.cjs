@@ -42,6 +42,7 @@ async function runElectron() {
 				contents: `
 				export { VoiceController } from './src/renderer/voice/VoiceController';
 				export { default as PeerConnection } from './src/renderer/lib/PeerConnection';
+				export { RADIO_ONLY_FORCED_SETTINGS } from './src/common/radioOnlySettings';
 				export { GameState } from './src/common/AmongUsState';
 				export { MapType, CameraLocation } from './src/common/AmongusMap';
 				export { IpcRendererMessages } from './src/common/ipc-messages';
@@ -70,8 +71,6 @@ async function runElectron() {
 			],
 		});
 		const wav = readFileSync('static/sounds/radio_on.wav').toString('base64');
-		const panel = readFileSync('src/renderer/settings/SettingsPanel.tsx', 'utf8');
-		const preset = panel.match(/RADIO_ONLY_FORCED_SETTINGS[^=]*= (\{[\s\S]+?\n\});/)[1];
 		await win.loadURL('data:text/html,<title>BetterCrewLink local radio test</title>');
 		win.webContents.on('console-message', (details) => {
 			if (details.message.startsWith('PASS ')) console.log(details.message);
@@ -81,7 +80,7 @@ async function runElectron() {
 				send: (_message, _topic, data) => globalThis.radioTest.overlay(data),
 				on: (channel, listener) => globalThis.radioTest.hotkeys.set(channel, listener),
 				off: (channel) => globalThis.radioTest.hotkeys.delete(channel)
-			};\n${built.outputFiles[0].text}\n(${verify.toString()})(radioApp, ${JSON.stringify(wav)}, ${preset}, ${process.argv.includes('--transitions')})`,
+			};\n${built.outputFiles[0].text}\n(${verify.toString()})(radioApp, ${JSON.stringify(wav)}, radioApp.RADIO_ONLY_FORCED_SETTINGS, ${process.argv.includes('--transitions')})`,
 			true
 		);
 		app.exit(0);

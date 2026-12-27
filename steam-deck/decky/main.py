@@ -19,7 +19,7 @@ async def request_control(request):
     writer = None
     try:
         async with asyncio.timeout(1):
-            reader, writer = await asyncio.open_unix_connection(socket)
+            reader, writer = await asyncio.open_unix_connection(socket, limit=1024 * 1024)
             writer.write(request + b"\n")
             await writer.drain()
             writer.write_eof()
@@ -127,6 +127,15 @@ class Plugin:
                 return {"ok": False}
         elif player_value is not None:
             return {"ok": False}
+        elif action == "lobby-set":
+            if not isinstance(value, list) or len(value) != 3:
+                return {"ok": False}
+            session, key, setting = value
+            if not isinstance(session, str) or not isinstance(key, str) or type(setting) not in (bool, int, float, str):
+                return {"ok": False}
+            request = "lobby-set " + json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+            if len(request) > 519:
+                return {"ok": False}
         elif action in ("state", "refresh", "mute") and value is None:
             request = action
         elif action == "volume" and type(value) is int and 0 <= value <= 200:

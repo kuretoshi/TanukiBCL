@@ -32,6 +32,7 @@ export interface ISettings {
 	discordUserIds: Record<string, string>;
 
 	myLobbySettings: ILobbySettings;
+	deckRadioOnlyBackup?: Partial<ILobbySettings>;
 	ghostVolumeAsImpostor: number;
 	crewVolumeAsGhost: number;
 	masterVolume: number;

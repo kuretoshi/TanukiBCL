@@ -223,7 +223,19 @@ const fixture = { exports: {} };
 let readControls, applyControl;
 const substitutes = {
 	'node:child_process': { spawn: () => childProcess },
-	'./settingsStore': { currentSettings: () => settings, onDidAnyChange: () => () => {} },
+	'./settingsStore': {
+		currentSettings: () => settings,
+		onDidAnyChange: () => () => {},
+		setSetting: (key, value) => {
+			settings[key] = value;
+		},
+		set: (key, value) => {
+			settings[key] = value;
+		},
+		delete: (key) => {
+			delete settings[key];
+		},
+	},
 	'./localStoneSpeech': { localSpeechStatus: () => ({}) },
 	'./steamDeckControlSocket': {
 		startSteamDeckControlSocket: (read, apply) => {
@@ -269,6 +281,10 @@ const voice = {
 contents.ipc.emit('STEAM_DECK_VOICE_STATE', {}, voice);
 const lobby = () => readControls().lobby;
 assert.equal(lobby().code, 'ABCDEF');
+assert.equal(lobby().editSession, undefined);
+const edit = (key, value, session = lobby().editSession) =>
+	applyControl('lobby-set ' + JSON.stringify([session, key, value]));
+assert.equal(edit('maxDistance', 3), false, 'Guests cannot write even when the game is in the lobby');
 assert.equal(lobby().hostName, 'ホスト役');
 assert.deepEqual(lobby().groups[0].rows[0], { label: 'ボイスの距離', host: '3.5', mine: '7' });
 settings.hideCode = true;
@@ -283,6 +299,71 @@ game.hostId = game.clientId;
 game.isHost = true;
 assert.equal(lobby().hostName, '自分');
 assert.equal(lobby().groups[0].rows[0].host, '7');
+const session = lobby().editSession;
+assert.ok(session);
+assert.equal(lobby().groups[0].rows[0].edit.value, 7);
+settings.hideCode = true;
+assert.doesNotMatch(JSON.stringify(lobby()), /ABCDEF/);
+for (const [key, bad] of [
+	['maxDistance', 0],
+	['maxDistance', 10.1],
+	['maxDistance', 5.62],
+	['maxDistance', '7'],
+	['serverURL', 'https://example.com'],
+	['__proto__', true],
+	['wallsBlockAudio', 1],
+	['publicLobby_title', 'bad\nname'],
+	['publicLobby_title', 'x'.repeat(129)],
+	['publicLobby_language', 'xxx'],
+	['snrPushReverb', true],
+	['nosGluttonySwallowVoice', 'normal'],
+	['tohGhostRoles', true],
+])
+	assert.equal(edit(key, bad), false, key);
+assert.equal(applyControl('lobby-set invalid'), false);
+assert.equal(edit('maxDistance', 4.7), true);
+assert.equal(lobby().groups[0].rows[0].host, '4.7');
+assert.equal(lobby().groups[0].rows[0].mine, '4.7');
+assert.equal(edit('wallsBlockAudio', true), true);
+assert.equal(edit('publicLobby_title', '日本語 の 部屋'), true);
+assert.equal(edit('publicLobby_language', 'en'), true);
+assert.equal(settings.myLobbySettings.publicLobby_title, '日本語 の 部屋');
+assert.equal(edit('deadOnly', true), true);
+assert.equal(edit('meetingGhostOnly', true), true);
+assert.equal(settings.myLobbySettings.deadOnly, false);
+assert.equal(settings.myLobbySettings.meetingGhostOnly, true);
+assert.equal(edit('impostorRadioOnlyMode', true), true);
+assert.equal(settings.myLobbySettings.impostorRadioEnabled, true);
+assert.equal(settings.myLobbySettings.wallsBlockAudio, false);
+assert.equal(lobby().groups[0].rows[0].edit.locked, true);
+assert.equal(edit('maxDistance', 8), false);
+assert.equal(edit('wallsBlockAudio', true), false);
+assert.equal(edit('haunting', true), true);
+assert.equal(edit('impostorRadioOnlyMode', false), true);
+assert.equal(settings.myLobbySettings.wallsBlockAudio, true);
+assert.equal(settings.myLobbySettings.haunting, true);
+assert.equal(settings.deckRadioOnlyBackup, undefined);
+assert.equal(edit('maxDistance', 7), true);
+game.gameState = GameState.TASKS;
+assert.equal(edit('maxDistance', 8, session), false);
+assert.equal(lobby().editSession, undefined);
+game.gameState = GameState.DISCUSSION;
+assert.equal(edit('wallsBlockAudio', false, session), false);
+game.gameState = GameState.LOBBY;
+assert.notEqual(lobby().editSession, session);
+const previousSession = lobby().editSession;
+game.lobbyCode = 'OTHER';
+assert.equal(edit('maxDistance', 8, previousSession), false, 'Reject pending commands from another lobby');
+const formerHost = lobby().editSession;
+game.hostId = 33;
+assert.equal(edit('maxDistance', 8, formerHost), false, 'A stale isHost flag never authorizes a write');
+game.isHost = false;
+assert.equal(lobby().editSession, undefined);
+game.hostId = game.clientId;
+game.isHost = true;
+assert.equal(edit('maxDistance', 8, formerHost), false);
+settings.hideCode = false;
+console.log('PASS Decky host-only editing, privacy, input validation, radio preset and host migration');
 game.mod = 'NoS';
 game.nosAddonIds = ['UchuAddon'];
 assert.deepEqual(
@@ -291,7 +372,23 @@ assert.deepEqual(
 		.map((group) => group.title),
 	['NoS', 'UchuAddon', '公開ロビー']
 );
+assert.equal(edit('nosFixerJammingLowpass', true), true);
+assert.equal(settings.myLobbySettings.nosFixerJammingVoiceBlock, false);
+assert.equal(edit('nosGluttonySwallowVoice', 'quiet'), true);
+assert.equal(edit('nosGluttonySwallowVoice', 'invalid'), false);
+game.nosAddonIds = [];
+assert.equal(edit('nosGluttonySwallowVoice', 'mute'), false);
+game.mod = 'TOH4E';
+game.tohRoleCatalog = [
+	{ roleName: 'Jackal', displayName: 'ジャッカル', customRoleType: 'Neutral', isKiller: true },
+	{ roleName: 'Crew', displayName: 'クルー', customRoleType: 'Crewmate', isKiller: false },
+];
+assert.equal(edit('role:Jackal', true), true);
+assert.equal(edit('role:Crew', true), false);
+assert.equal(lobby().roleGroups[0].roles[0].checked, true);
 game.mod = 'SUPER_NEW_ROLES';
+assert.equal(edit('role:Jackal', false), false);
+assert.equal(edit('snrPushReverb', false), true);
 assert.ok(lobby().groups.some((group) => group.title === 'SNR'));
 game.gameState = GameState.MENU;
 assert.equal(lobby().code, null);
