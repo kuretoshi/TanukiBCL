@@ -227,8 +227,10 @@ body,
 
 .tanuki-overlay-watermark {
 	position: fixed;
-	top: 8px;
-	left: 10px;
+	top: 10px;
+	left: 50%;
+	transform: translateX(-50%);
+	text-align: center;
 	z-index: 2147483647;
 	pointer-events: none;
 	color: rgba(186, 104, 200, 0.58);
@@ -242,23 +244,8 @@ body,
 	white-space: nowrap;
 }
 
-.tanuki-overlay-watermark_snr {
-	top: 96px;
-}
-
-.tanuki-overlay-watermark_nos {
-	top: 58px;
-}
-
 .tanuki-overlay-watermark_game {
-	top: 10px;
-	left: 50%;
-	transform: translateX(-50%);
-	text-align: center;
-}
-
-.tanuki-overlay-watermark_game.tanuki-overlay-watermark_nos {
-	top: 58px;
+	left: 55%;
 }
 
 .tanuki-overlay-watermark > div:last-child {

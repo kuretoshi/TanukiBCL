@@ -187,10 +187,9 @@ pub fn render(s: &State) -> String {
     };
     let failed = mode == "NoS" && game["nosReadStatus"]["failed"] == true;
     let message = text(&game["nosReadStatus"]["message"]);
-    let watermark = format!("<div class=\"tanuki-overlay-watermark{}{}{}\"{}><div>TanukiBCL v{}{}</div><div>{}</div>{}</div>",
-        if mode=="SUPER_NEW_ROLES"{" tanuki-overlay-watermark_snr"}else{""},
-        if game["gameState"]==1{" tanuki-overlay-watermark_game"}else{""},
-        if mode=="NoS"{" tanuki-overlay-watermark_nos"}else{""},
+    let in_game = matches!(game["gameState"].as_u64(), Some(1 | 2));
+    let watermark = format!("<div class=\"tanuki-overlay-watermark{}\"{}><div>TanukiBCL v{}{}</div><div>{}</div>{}</div>",
+        if in_game { " tanuki-overlay-watermark_game" } else { "" },
         if failed{" style=\"background-color:#581e24;white-space:normal;overflow-wrap:anywhere;max-width:360px\""}else{""},
         e(&s.version), if mod_name.is_empty(){String::new()}else{format!(" [{}]",e(mod_name))},
         e(&text(&s.settings["serverURL"])), if failed{format!("<div role=status>{}</div>",e(&message))}else{String::new()});
@@ -318,6 +317,19 @@ mod tests {
         assert!(!render(&s).contains("class=\"overlay-wrapper"));
         s.settings["overlayPosition"] = json!("hidden");
         assert!(!render(&s).contains("class=\"overlay-wrapper"));
+    }
+    #[test]
+    fn watermark_shifts_only_during_tasks_and_meetings() {
+        let mut s = fixture(1);
+        for mode in ["NONE", "NoS", "SUPER_NEW_ROLES"] {
+            s.game["mod"] = json!(mode);
+            for phase in [0, 1, 2, 0] {
+                s.game["gameState"] = json!(phase);
+                let html = render(&s);
+                assert!(html.contains("class=\"tanuki-overlay-watermark"));
+                assert_eq!(html.contains("tanuki-overlay-watermark_game"), phase != 0);
+            }
+        }
     }
     #[test]
     fn overlay_cosmetics_and_waiting_watermark_match_electron() {

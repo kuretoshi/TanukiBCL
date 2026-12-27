@@ -1,0 +1,20 @@
+{
+  "passed": true,
+  "version": "3.2.83-tauri-beta.1",
+  "baseVersion": "3.2.83",
+  "installerSha256": "a93d61de0af3c80aab78691d4e0a2717ba50b6ab68a3d959ca12dbf5fc9b354d",
+  "installerBytes": 59836020,
+  "executableSha256": "a9a1969d2a85ba40468a5bd33f4747bfaa4088249179e409119c96fc281973cb",
+  "buildExecutableSha256": "6ca554633a463164a6a537b402bb3fe519d16924e1218672ecc27c0a2f221c6d",
+  "nsisBundleTypeMarkerVerified": true,
+  "embeddedUiAssetsVerified": [
+    "index.html",
+    "rust-ui/bootstrap.js",
+    "rust-ui/tbcl_rust_ui_bg.wasm"
+  ],
+  "verifiedBackendFiles": 33,
+  "allPackagedResourcesMatched": true,
+  "portableResourceCopyCreated": false,
+  "physicalMicrophoneTested": false,
+  "liveGameLobbyExitTested": false
+}

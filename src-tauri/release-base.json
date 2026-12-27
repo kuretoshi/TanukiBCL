@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "repository": "https://github.com/kuretoshi/TanukiBCL",
-  "tag": "v3.2.82",
-  "commit": "4b4cbb63084949716e124f6292b16485f9c1ffc1",
-  "baseVersion": "3.2.82",
-  "betaVersion": "3.2.82-tauri-beta.1",
+  "tag": "v3.2.83",
+  "commit": "6167616895a4dc77dca4f0a0b1fb3d0d86d82cea",
+  "baseVersion": "3.2.83",
+  "betaVersion": "3.2.83-tauri-beta.1",
   "publishedAt": null,
   "files": {
     "native/voice-stone-dictionary.rs": "30e1c1b976605b07f5b5a2405e4c81326d57ddb9ba75baebab58f25ebe4bbc85",
@@ -134,7 +134,7 @@
     "src/renderer/lib/snrImageRetry.ts": "982212b1ef272abc7c06ac7b497d601e9a2a9b32152fac6eef716d8f49b7e685",
     "src/renderer/settings/sections/VoiceStoneDictionarySettings.tsx": "44ee3ae9f1c91e4e91369aa53efd647257700140f2bb10cb87b35f89136316ef",
     "src/renderer/settings/sections/VoiceStoneSpeechSettings.tsx": "b32dac107758101e591403049c9274b1eb068386c91eba952da39d71c84a079e",
-    "src/renderer/views/Overlay.tsx": "31a4376a046bf1243926b9019b07c674f8dff0976e9dda979b40c1e4b75b241e",
+    "src/renderer/views/Overlay.tsx": "6bd6819685e5d956968ab372fab1573fd3004ccf0a4740d2ffcbfc8085f552b9",
     "src/renderer/views/VoiceView.tsx": "cad57f749e04875a3889ca12d928cc8ac76f53882406a656ce36759a291af93e",
     "src/renderer/voice/AudioController.ts": "8e733bd469f4e0153be91f6fadafe95876e80006345f9292aa8fb3fff9416b03",
     "src/renderer/voice/berserkerEffect.ts": "941668e03ed2b5bf6afa2245e1603c253b77f6854dc5264c0b1b3f27c5083801",
@@ -190,5 +190,5 @@
     "src/renderer/voice/ObsOutfits.ts": "03bfe449b48a9549f225519b2b178077c1595bfb4bd1d7b0016433250e77bb15",
     "src/renderer/voice/autoPitchProcessor.ts": "eeb8fc9ffcf9f7b493fa967e014cf1107eca36d688dc9a0d9e74f726086779f9"
   },
-  "preparedAt": "2026-12-26T08:22:25.509Z"
+  "preparedAt": "2026-12-27T02:00:45.809Z"
 }
