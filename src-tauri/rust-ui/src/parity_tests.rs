@@ -291,7 +291,7 @@ fn shared_setup_routes_missing_runtime_to_microsoft_before_model_download() {
     assert!(html.contains("data-action=stone-speech-download"));
     assert!(settings::speech_setup_url(&state.result["localSpeech"]).starts_with("https://learn.microsoft.com/"));
     state.result["localSpeech"]["runtimeInstalled"] = json!(true);
-    assert!(settings::speech_setup_url(&state.result["localSpeech"]).ends_with("TanukiBCL-SharedSpeech-Setup-2.0.2.1.exe"));
+    assert!(settings::speech_setup_url(&state.result["localSpeech"]).ends_with("TanukiBCL-SharedSpeech-Setup-2.0.2.2.exe"));
 }
 
 #[test]

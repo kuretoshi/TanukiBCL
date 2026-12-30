@@ -571,7 +571,7 @@ pub fn render(s: &State) -> String {
 }
 pub fn speech_setup_url(local: &Value) -> &'static str {
     if local["runtimeInstalled"] == true {
-        "https://github.com/kuretoshi/TanukiBCL/releases/download/v3.2.69/TanukiBCL-SharedSpeech-Setup-2.0.2.1.exe"
+        "https://github.com/kuretoshi/TanukiBCL/releases/download/v3.2.84/TanukiBCL-SharedSpeech-Setup-2.0.2.2.exe"
     } else {
         "https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist"
     }

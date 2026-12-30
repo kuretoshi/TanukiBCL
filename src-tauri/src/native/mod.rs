@@ -295,7 +295,8 @@ impl Backend {
                 let session=text(0);let player=get(1).as_u64().unwrap_or(256);let at=get(3).as_u64().unwrap_or(0);
                 if !permitted(&state,player){return Ok(json!(false));}
                 let speech=self.addon_link.lock().unwrap().speech_state();
-                let jobs=live_speech::jobs(&speech,session,player,&get(2),mods::addon::now());
+                let refs = get(2);
+                let jobs=live_speech::jobs(&speech,session,player,&refs,mods::addon::now());
                 let raw=get(4); let Some(array)=raw.as_array().filter(|a|a.len()<=320044)else{return Ok(json!(false));};
                 let Some(bytes):Option<Vec<u8>>=array.iter().map(|v|v.as_u64().filter(|n|*n<=255).map(|n|n as u8)).collect()else{return Ok(json!(false));};
                 if jobs.is_empty() || !speech_audio::valid_wav(&bytes) || !self.live_speech.lock().unwrap().begin(session,player,at,mods::addon::now()){return Ok(json!(false));}
@@ -312,7 +313,9 @@ impl Backend {
                     if !live_speech::result_in_time(&job, cold_start, at, mods::addon::now()) { continue; }
                     // Dictionary work must not hold the addon link lock. Recheck
                     // the live session/job after conversion before sending.
-                    if !crate::voice::speech::matches_dictionary(&text,&job,true,&dictionary) { continue; }
+                    let partial = refs.as_array().is_some_and(|items| items.iter().any(|r|
+                        r["kind"] == job["kind"] && r["request"] == job["request"] && r["partial"] == true));
+                    if !crate::voice::speech::matches_dictionary(&text,&job,!partial,&dictionary) { continue; }
                     let state=self.state.lock().unwrap().clone();
                     if !permitted(&state,player)||!self.local_speech.enabled()||!live_speech::result_in_time(&job, cold_start, at, mods::addon::now()) { continue; }
                     let mut link=self.addon_link.lock().unwrap();let live=link.speech_state();

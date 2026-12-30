@@ -355,6 +355,32 @@ fn job_signature(jobs: &[Value]) -> String {
     serde_json::to_string(&signatures).unwrap()
 }
 fn buffered(j:&Value)->bool { j["recognizer"]=="local-neural" }
+// Protocol 2 shares the hero channel with authentication and radio tasks above one billion.
+fn is_transformation(job: &Value) -> bool {
+    job["kind"] == "hero" && job["request"].as_u64().is_some_and(|r| (1..1_000_000_000).contains(&r))
+}
+struct LiveSignature {
+    current: String,
+    remaining_ng: Option<String>,
+}
+impl LiveSignature {
+    fn new(jobs: &[Value]) -> Self {
+        // A hero preview can finish before the regular NG pass. Keep that audio
+        // only when the very same NG job remains, never when a new hero arms.
+        let remaining_ng = if jobs.iter().any(is_transformation) {
+            jobs.iter().find(|j| j["kind"] == "ng").map(|ng| job_signature(std::slice::from_ref(ng)))
+        } else { None };
+        Self { current: job_signature(jobs), remaining_ng }
+    }
+    fn retain(&mut self, jobs: &[Value]) -> bool {
+        let next = job_signature(jobs);
+        if self.current == next { return true; }
+        if self.remaining_ng.as_ref() != Some(&next) { return false; }
+        self.current = next;
+        self.remaining_ng = None;
+        true
+    }
+}
 fn shared_live(j:&Value,local_neural:bool)->bool {local_neural && j["kind"]!="stone"}
 fn buffered_or_warm(j:&Value,local_neural:bool)->bool {buffered(j) || shared_live(j,local_neural) || local_neural && j["kind"]=="stone" && j["request"]==0}
 fn append_recording(job: &Value, pcm: &mut Vec<i16>, activity: &mut super::live_speech_audio::LiveAudio, samples: &[i16], at: u64) {
@@ -377,7 +403,7 @@ fn run(
     let mut model: Ptr = std::ptr::null_mut();
     let mut warm: HashMap<String, VecDeque<(u64, Vec<i16>)>> = HashMap::new();
     let mut recordings: HashMap<String, (Value, Vec<i16>, super::live_speech_audio::LiveAudio, Arc<AtomicU8>)> = HashMap::new();
-    let mut live: HashMap<String, (String, super::live_speech_audio::LiveAudio, Arc<AtomicBool>)> = HashMap::new();
+    let mut live: HashMap<String, (LiveSignature, super::live_speech_audio::LiveAudio, Arc<AtomicBool>)> = HashMap::new();
     let mut decoders: HashMap<String, Decoder> = HashMap::new();
     let mut session = String::new();
     let mut handled = HashSet::new();
@@ -417,16 +443,18 @@ fn run(
             let jobs: Vec<_> = jobs.iter().filter(|j| shared_live(j,c.local_neural) && j["request"].as_u64().is_some_and(|r|r>0) && j["expires"].as_u64().unwrap_or(0)>t).cloned().collect();
             (!jobs.is_empty()).then_some((key.clone(),(*id,jobs)))
         }).collect();
-        live.retain(|key,(signature,_,_)|live_jobs.get(key).is_some_and(|(_,jobs)|*signature==job_signature(jobs)));
+        live.retain(|key,(signature,_,_)|live_jobs.get(key).is_some_and(|(_,jobs)|signature.retain(jobs)));
         // Leave other speakers' audio buffered until a live worker slot is free.
         let mut in_flight = live.values().filter(|(_, _, busy)| busy.load(Ordering::Acquire)).count();
         for (key,(id,jobs)) in &live_jobs {
-            let (_,audio,busy)=live.entry(key.clone()).or_insert_with(||(job_signature(jobs),super::live_speech_audio::LiveAudio::default(),Arc::new(AtomicBool::new(false))));
+            let (_,audio,busy)=live.entry(key.clone()).or_insert_with(||(LiveSignature::new(jobs),super::live_speech_audio::LiveAudio::default(),Arc::new(AtomicBool::new(false))));
             if in_flight < 4 && !busy.load(Ordering::Acquire) {
-                if let Some(wav)=audio.take(t) {
+                if let Some(clip) = audio.take_live(t, jobs.iter().any(is_transformation)) {
                     busy.store(true,Ordering::Release);
-                    let refs=jobs.iter().map(|j|json!({"kind":j["kind"],"request":j["request"]})).collect();
-                    if events.try_send(Event::LiveAudio(c.session.clone(),*id,refs,t,wav,busy.clone())).is_err(){
+                    let refs = jobs.iter().filter(|j| !clip.hero_only || is_transformation(j))
+                        .map(|j| json!({"kind": j["kind"], "request": j["request"], "partial": !clip.ended && is_transformation(j)}))
+                        .collect();
+                    if events.try_send(Event::LiveAudio(c.session.clone(),*id,refs,t,clip.wav,busy.clone())).is_err(){
                         busy.store(false,Ordering::Release);
                     } else {
                         in_flight += 1;
@@ -623,7 +651,7 @@ fn run(
                         }
                         continue;
                     }
-                    if !final_result {
+                    if !final_result && !is_transformation(j) {
                         let at = d.partial_at.get_or_insert(Instant::now());
                         if at.elapsed() < Duration::from_millis(180) {
                             continue;
@@ -816,6 +844,31 @@ mod tests {
 
     use super::*;
     #[test]
+    fn ending_a_hero_preview_keeps_only_the_original_ng_audio() {
+        let hero = json!({"playerId":1,"kind":"hero","request":1,"words":["変身"]});
+        let ng = json!({"playerId":1,"kind":"ng","request":2,"words":["タスク"]});
+        let mut signature = LiveSignature::new(&[hero.clone(), ng.clone()]);
+        let mut changed = ng.clone();
+        changed["request"] = json!(3);
+        assert!(!signature.retain(&[changed]));
+        assert!(signature.retain(std::slice::from_ref(&ng)));
+        assert!(!signature.retain(&[hero, ng]));
+    }
+    #[test]
+    fn first_matching_partial_is_immediate_only_for_armed_heroes() {
+        let job = json!({"kind":"hero", "request":1, "words":["変身"]});
+        assert!(is_transformation(&job));
+        for text in ["変身", "変身するぞ", "ここで、ヘン シンして", "いまから変身"] {
+            assert!(matches(text, &job, false));
+        }
+        for text in ["いま変", "返信", "大丈夫です"] { assert!(!matches(text, &job, false)); }
+        assert!(matches("ここでジョウ チャクして", &json!({"kind":"hero","words":["蒸着","じょうちゃく"]}), false));
+        for request in [0, 1_000_000_001, 1_500_000_001] {
+            assert!(!is_transformation(&json!({"kind":"hero", "request":request})));
+        }
+        assert!(!is_transformation(&json!({"kind":"ng", "request":1})));
+    }
+    #[test]
     fn shared_live_jobs_use_one_utterance_without_loading_vosk() {
         let mut speech=Speech::new(PathBuf::from("missing-vosk-must-not-be-opened"));
         let t=now();
@@ -829,14 +882,23 @@ mod tests {
         state["players"][1]["expires"]=json!(now()+1400);
         speech.configure(&state,vec![("local".into(),1)]);
         let deadline=Instant::now()+Duration::from_secs(2);
+        let mut preview = false;
         let mut received=false;
         while Instant::now()<deadline && !received {
             for e in speech.events() {
                 match e {
                     Event::Error(message)=>panic!("Vosk was loaded for shared jobs: {message}"),
                     Event::LiveAudio(session,1,jobs,_,wav,busy)=>{
-                        assert_eq!(session,"shared-live");assert_eq!(jobs.len(),2);assert!(crate::native::speech_audio::valid_wav(&wav));
-                        assert!(busy.load(Ordering::Acquire));busy.store(false,Ordering::Release);received=true;
+                        assert_eq!(session,"shared-live");assert!(crate::native::speech_audio::valid_wav(&wav));
+                        if jobs[0]["partial"] == true {
+                            assert_eq!(jobs, vec![json!({"kind":"hero", "request":1, "partial":true})]);
+                            preview = true;
+                        } else {
+                            assert!(preview, "hero must be checked before the pause");
+                            assert_eq!(jobs.len(),2);
+                            received = true;
+                        }
+                        assert!(busy.load(Ordering::Acquire));busy.store(false,Ordering::Release);
                     }
                     _=>{}
                 }

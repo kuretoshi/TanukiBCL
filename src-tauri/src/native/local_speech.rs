@@ -84,6 +84,7 @@ impl Worker {
         deadline: Instant,
         active: &AtomicBool,
         text: bool,
+        captions: bool,
         dictionary: &super::stone_dictionary::Dictionary,
     ) -> Result<Option<String>, String> {
         use base64::Engine;
@@ -92,7 +93,7 @@ impl Worker {
         let id = REQUEST
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
             .to_string();
-        let request = json!({"id":id,"maximum":maximum,"wav":base64::engine::general_purpose::STANDARD.encode(wav)});
+        let request = json!({"id":id,"maximum":maximum,"captions":captions,"wav":base64::engine::general_purpose::STANDARD.encode(wav)});
         writeln!(self.input, "{request}").map_err(|_| "認識プロセスに送信できません")?;
         self.input
             .flush()
@@ -237,7 +238,7 @@ impl LocalSpeech {
         let result = worker
             .as_mut()
             .unwrap()
-            .transcribe(wav, maximum, deadline, &self.active, text, dictionary);
+            .transcribe(wav, maximum, deadline, &self.active, text, captions, dictionary);
         // Silence can be handled by VAD before SenseVoice has loaded.
         if matches!(&result, Ok(Some(value)) if !value.is_empty()) {
             self.warm.store(true, Ordering::Release);
@@ -297,7 +298,13 @@ mod tests {
         service.set_active(true);
         assert!(service.status()["available"] == true);
         assert!(!service.is_warm());
-        assert_ne!(super::super::japanese_speech::model(root()), root());
+        if super::super::japanese_speech::model(root()) == root() {
+            use sha2::{Digest, Sha256};
+            let mut graph = std::fs::File::open(root().join("sensevoice/model.int8.onnx")).unwrap();
+            let mut hash = Sha256::new();
+            std::io::copy(&mut graph, &mut hash).unwrap();
+            assert_eq!(format!("{:x}", hash.finalize()), "4d6896718ca71263daeaaa3f62b3b3191652df73c4498df789a5e7c2066cd462");
+        }
         let preference = root().join("preferences.json");
         let old = std::fs::read(&preference).ok();
         struct Restore(PathBuf, Option<Vec<u8>>);

@@ -25,5 +25,5 @@ export function captionOutlinePalette(legacyColor?: 'white' | 'black', colors?: 
 }
 
 export const sharedSpeechInstaller =
-	'https://github.com/kuretoshi/TanukiBCL/releases/download/v3.2.69/TanukiBCL-SharedSpeech-Setup-2.0.2.1.exe';
+	'https://github.com/kuretoshi/TanukiBCL/releases/download/v3.2.84/TanukiBCL-SharedSpeech-Setup-2.0.2.2.exe';
 export const vcRuntimeDownloadPage = 'https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist';
