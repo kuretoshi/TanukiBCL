@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { build } from 'esbuild';
 import { mkdtemp, readFile, writeFile, rm, unlink, mkdir } from 'node:fs/promises';
@@ -98,13 +100,17 @@ try {
 	assert.equal(worker.child.pid, pid, 'One native worker serves concurrent role requests');
 	if (process.env.BCL_EXPECT_OBS_JA === '1') {
 		// Held-out caption example. The base model can transcribe ベント as 弁ン当 here.
-		assert.equal(worker.child.spawnargs.at(-1), join(root, '../../ObsCaptions/ja-v1'));
+		if (worker.child.spawnargs.at(-1) === root) {
+			const hash = createHash('sha256');
+			for await (const bytes of createReadStream(join(root, 'sensevoice/model.int8.onnx'))) hash.update(bytes);
+			assert.equal(hash.digest('hex'), '4d6896718ca71263daeaaa3f62b3b3191652df73c4498df789a5e7c2066cd462');
+		} else assert.equal(worker.child.spawnargs.at(-1), join(root, '../../ObsCaptions/ja-v1'));
 		const request = { voice: 'Microsoft Sayaka', rate: 1, text: '今の人はベントに入りましたか' };
 		const input = JSON.stringify(request).replace(/[^\x00-\x7f]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 		const audio = execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', 'scripts/obs-ja/synthesize.ps1'], {
 			input: input + '\n', encoding: 'utf8', windowsHide: true,
 		});
-		const raw = Buffer.from(audio.trim(), 'base64');
+		const raw = Buffer.concat([Buffer.alloc(6400), Buffer.from(audio.trim(), 'base64'), Buffer.alloc(16000)]);
 		const phrase = new StonePcm();
 		phrase.append(Float32Array.from({ length: raw.length / 2 }, (_, i) => raw.readInt16LE(i * 2) / 32768), 16000);
 		const transcript = await worker.transcribeText(phrase.wav(), AbortSignal.timeout(18000));

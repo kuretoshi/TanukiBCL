@@ -158,7 +158,8 @@ export class SharedSpeechWorker {
 		const id = String(++this.sequence);
 		return new Promise((resolve) => {
 			this.pending = { id, resolve, timer: setTimeout(() => this.fail(child), 18_000) };
-			child.stdin.write(JSON.stringify({ id, maximum: 12, wav: bytes.toString('base64'), vad }) + '\n', (error) => {
+			const request = { id, maximum: 12, wav: bytes.toString('base64'), vad, captions: true };
+			child.stdin.write(JSON.stringify(request) + '\n', (error) => {
 				if (error) this.fail(child);
 			});
 		});

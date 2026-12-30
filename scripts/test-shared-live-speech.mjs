@@ -42,6 +42,15 @@ try {
 	a.append(voice, 48000, 46000);
 	a.reset();
 	assert.equal(a.take(46500), undefined, 'muting/request changes discard PCM');
+	const jittered = new LiveSpeechAudio();
+	for (let i = 0; i < 11; i++) {
+		jittered.append(voice, 48000, 1000 + i * 100);
+		if (i === 5 || i === 10) {
+			const clip = jittered.takeLive(1100 + i * 100, true);
+			assert.equal(clip.wav.length, 44 + (i === 5 ? 400 : 800) * 32, 'preview boundaries follow PCM, not poll jitter');
+		}
+	}
+	assert.equal(jittered.takeLive(2450, true).wav.length, 44 + 1100 * 32, 'the final pass keeps the whole tail');
 	const pcm = new StonePcm();
 	pcm.append(voice, 48000);
 	const wav = pcm.wav();
@@ -191,6 +200,24 @@ try {
 		assert.equal(await result, i < 2, 'shared-model NG initialism uses its Japanese pronunciation');
 		assert.equal(sent.length - previousReports, i < 2 ? 1 : 0);
 	}
+	now++;
+	const armedHero = { ...hero, request: 300, words: ['蒸着', 'じょうちゃく'], expires: now + 5000 };
+	profile = { session, unixMs: now, channels: { speech: [armedHero, ng] } };
+	poll();
+	const beforePreview = sent.length;
+	const preview = [{ kind: 'hero', request: armedHero.request, partial: true }];
+	const homophone = transcribe(preview);
+	resolve('乗着');
+	assert.equal(await homophone, false, 'previews cannot apply a final-only homophone correction');
+	now++;
+	const early = transcribe(preview);
+	resolve('ここからジョウ チャクしてタスクを');
+	assert.equal(await early, true);
+	now++;
+	const late = transcribe([{ ...preview[0], partial: false }]);
+	resolve('ここから蒸着してタスクを終わらせます');
+	assert.equal(await late, false);
+	assert.deepEqual(sent.slice(beforePreview).map((s) => s.fields.speechKind), ['hero'], 'first match sends just one hero report');
 	// Simulate a first decode that outlasts the 5 s stale-audio guard. The addon renews
 	// the same word every 200 ms. A hero sharing this recording retains the 5 s limit.
 	async function delayedResult(ms, cold, expected, change = '') {
@@ -281,15 +308,40 @@ try {
 	for (let i = 0; i < 12; i++) {
 		now += 100;
 		capture.processor.onaudioprocess({ inputBuffer: { getChannelData: () => voice } });
+		if (i === 3) {
+			await speech.poll();
+			assert.deepEqual(invoked[0]?.[3], [{ kind: 'hero', request: hero.request, partial: true }], 'only the hero receives the 400 ms preview');
+		}
 	}
 	snapshot.players.forEach((p) => (p.expires = now + 1400));
 	await speech.poll();
-	assert.equal(invoked.filter((i) => i[0] === 'HERO_SPEECH_LOCAL_TRANSCRIBE').length, 1);
-	assert.equal(invoked[0][3].length, 2, 'one clip is shared by hero and NG');
+	assert.equal(invoked.filter((i) => i[0] === 'HERO_SPEECH_LOCAL_TRANSCRIBE').length, 2);
+	assert.equal(invoked[1][3].length, 2, 'normal 1200 ms clip is still shared by hero and NG');
+	assert.equal(invoked[1][3][0].partial, true, 'ongoing speech cannot apply final-only corrections');
+	now += 350;
+	await speech.poll();
+	assert.equal(invoked[2][3][0].partial, false, 'a pause still produces a final result after a preview');
+	await speech.poll();
+	assert.equal(invoked.length, 3, 'silence cannot repeat the last result');
 	const original = speech.live.get(1);
 	snapshot.players.forEach((p) => (p.expires = now + 1400));
 	await speech.poll();
 	assert.equal(speech.live.get(1), original, 'heartbeat updates preserve the capture');
+	// Completing the hero first must not erase an unfinished NG utterance.
+	for (let i = 0; i < 4; i++) {
+		now += 100;
+		capture.processor.onaudioprocess({ inputBuffer: { getChannelData: () => voice } });
+	}
+	await speech.poll();
+	assert.equal(invoked.at(-1)[3][0].partial, true);
+	const pendingNg = snapshot.players.find((p) => p.playerId === 1 && p.kind === 'ng');
+	snapshot.players = snapshot.players.filter((p) => p.playerId !== 1 || p.kind === 'ng');
+	now += 350;
+	await speech.poll();
+	assert.deepEqual(invoked.at(-1)[3], [{ kind: 'ng', request: pendingNg.request, partial: false }], 'NG receives the original audio after a hero hit');
+	snapshot.players.push({ ...hero, request: 99, expires: now + 5000 });
+	await speech.poll();
+	assert.notEqual(speech.live.get(1), original, 'a new hero cannot hear audio from before the button');
 	const fakeModel = {
 		terminate() {},
 		KaldiRecognizer: class { on() {} remove() {} acceptWaveform() {} },
