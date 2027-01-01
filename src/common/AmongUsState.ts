@@ -11,6 +11,7 @@ export interface AmongUsState {
 	nosBitCharacters?: import('./BitCharacterState').BitCharacterState[];
 	nosWallEars?: import('./WallEarState').WallEarState[];
 	nosLimitSpeechMuted?: number[];
+	nosKites?: number[];
 	nosHeroTransforms?: import('./HeroTransformState').HeroTransformState[];
 	nosVoiceJamming?: import('./VoiceJammingState').VoiceJammingState[];
 	nosInterviews?: import('./InterviewState').InterviewState[];

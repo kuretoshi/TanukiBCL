@@ -20,7 +20,7 @@ export async function readTanukiAddonState(
 	state: Pick<AmongUsState, 'mod' | 'nosAddonIds' | 'gameState'>,
 	snapshot?: NosSnapshot
 ): Promise<Partial<AmongUsState>> {
-	if (!hasTanukiAddon(state) || !process.env.LOCALAPPDATA) return {};
+	if (!hasTanukiAddon(state)) return {};
 	const phase = state.gameState;
 	const tasks = phase === GameState.TASKS;
 	const meeting = phase === GameState.DISCUSSION;
@@ -33,6 +33,7 @@ export async function readTanukiAddonState(
 		return {
 			nosBitCharacters: linked.bits ?? [],
 			nosParrots: linked.parrots ?? [],
+			nosKites: tasks ? (linked.kites ?? []) : undefined,
 			nosWallEars: tasks ? (linked.ears ?? []) : undefined,
 			nosBibiriEchoes: linked.echoes.filter((e) => Date.now() - e.unixMs <= 3000),
 			nosMegaphones: tasks ? linked.megaphones : undefined,
@@ -43,6 +44,8 @@ export async function readTanukiAddonState(
 			nosPortableMegaphones: tasks ? linked.portable : undefined,
 			nosLimitSpeechMuted: parseLimitSpeechState(undefined, pid, Date.now(), true, linked.muted),
 		};
+	// Proton uses the live link without a Windows environment variable.
+	if (!process.env.LOCALAPPDATA) return {};
 	const scalar = tasks ? readTanukiAddonData(snapshot) : undefined;
 	const root = join(process.env.LOCALAPPDATA, 'TanukiBCL', 'NoS');
 	const files = [

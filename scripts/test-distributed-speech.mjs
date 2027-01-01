@@ -119,6 +119,12 @@ try {
  const local=speech.captures.get(1).recognizer;
  local.events.result({result:{text:'タスク'}}); local.events.result({result:{text:'タスク'}});
  assert.equal(sent.filter(a=>a[0]==='NOS_HERO_SPEECH_WORD' && a[4]==='ng').length,1,'death report deduplicated');
+ local.events.partialresult({result:{partial:'いま返信します'}});
+ local.events.partialresult({result:{partial:'いま変'}});
+ assert(!sent.some(a=>a[0]==='NOS_HERO_SPEECH_WORD' && a[4]==='hero'),'homophones and unfinished words cannot transform');
+ local.events.partialresult({result:{partial:'いま変身して助けに'}});
+ assert.equal(sent.filter(a=>a[0]==='NOS_HERO_SPEECH_WORD' && a[4]==='hero').length,1,'first matching partial triggers immediately');
+ local.events.partialresult({result:{partial:'いま変身して助けに行く'}});
  local.events.result({result:{text:'変身'}});
  assert.equal(sent.filter(a=>a[0]==='NOS_HERO_SPEECH_WORD' && a[4]==='hero').length,1,'hero still works alongside NG');
  snapshot={...snapshot,players:[{...job(1,'hero',9),words:['蒸着','じょうちゃく']},job(1,'ng'),{...job(3,'hero',9),words:['闇落ち','やみおち']}]};
@@ -128,8 +134,21 @@ try {
  const beforeCustom=heroReports();
  customLocal.events.result({result:{text:'変身'}}); customWeb.events.result({result:{text:'蒸着'}});
  assert.equal(heroReports(),beforeCustom,'old keyword and another hero keyword cannot activate custom jobs');
+ customLocal.events.partialresult({result:{partial:'ジョウ チャクしてから'}});
+ customWeb.events.partialresult({result:{partial:'これで闇落ち'}});
+ assert.equal(heroReports(),beforeCustom+2,'first partial accepts custom readings and host-recognised words');
  customLocal.events.result({result:{text:'じょうちゃく'}}); customWeb.events.result({result:{text:'闇落ち'}});
  assert.equal(heroReports(),beforeCustom+2,'local PC and host-recognised Web jobs use their own configured word');
+ for (const request of [1000000001,1500000001]) {
+  snapshot={...snapshot,players:[{...job(1,'hero',request),words:['承認']}]};
+  await speech.poll();
+  const task=speech.captures.get(1).recognizer;
+  const before=heroReports();
+  task.events.partialresult({result:{partial:'承認'}});
+  assert.equal(heroReports(),before,'voice authentication and radio still wait for a stable result');
+  task.events.result({result:{text:'承認'}});
+  assert.equal(heroReports(),before+1);
+ }
  for (const [i, sentence] of ['タスクを終わらせます','今からタスクを終わらせます','最後に残ったのはタスク','今から、タ ス クを終わらせます！','いまからたすくをおわらせます'].entries()) {
   const request=100+i;
   snapshot={...snapshot,players:[{...job(1,'ng',request),words:['タスク','たすく']}]};
@@ -234,8 +253,9 @@ try {
  const invoke=globalThis.speechTestIpc.invoke;
  globalThis.speechTestIpc.invoke=(channel,...args)=>channel==='HERO_SPEECH_LOCAL_TRANSCRIBE'
   ? new Promise(resolve=>pending.push(resolve)) : invoke(channel,...args);
- for(const [id,c] of speech.live) c.audio.take=()=>{
-  if(!taken.includes(id)){taken.push(id);return new Uint8Array(100);}
+ for(const [id,c] of speech.live) c.audio.takeLive=(_now,transform)=>{
+  assert.equal(transform,false,'an NG-only request never asks for hero previews');
+  if(!taken.includes(id)){taken.push(id);return {wav:new Uint8Array(100),heroOnly:false,final:true};}
  };
  await speech.poll();
  assert.deepEqual(taken,[6,7,8,9],'keep extra speakers buffered while all four worker slots are busy');

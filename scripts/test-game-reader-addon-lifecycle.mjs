@@ -17,7 +17,7 @@ const statements = loop.body.statements.find(ts.isTryStatement).tryBlock.stateme
 const declares = (statement, name) =>
 	ts.isVariableStatement(statement) &&
 	statement.declarationList.declarations.some((n) => n.name.getText(parsed) === name);
-const first = statements.findIndex((n) => declares(n, 'nos'));
+const first = statements.findIndex((n) => declares(n, 'readNos'));
 const last = statements.findIndex((n) => declares(n, 'addonState'));
 assert(first >= 0 && last > first, 'Use the complete production snapshot-to-addon-state block');
 const code = ts.transpileModule(
@@ -82,6 +82,7 @@ const clone = {
 };
 const channels = {
 	parrots: [clone],
+	kites: [0, 2],
 	bits: [],
 	ears: [],
 	heroes: [],
@@ -169,6 +170,10 @@ try {
 		1,
 		'A normal game read must preserve the received clone recording state'
 	);
+	assert.deepEqual((await poll()).nosKites, [0, 2], 'Both kite speakers reach the live reader');
+	delete process.env.LOCALAPPDATA;
+	assert.deepEqual((await poll()).nosKites, [0, 2], 'A connected Proton profile needs no Windows path');
+	process.env.LOCALAPPDATA = resolve(tmpdir(), `tbcl-addon-no-files-${process.pid}`);
 	for (let i = 0; i < 50; i++) {
 		assert.equal((await poll()).nosParrots?.[0]?.recordId, 1, 'Repeated reads retain the clone capture');
 		await delay(20);
@@ -189,12 +194,15 @@ try {
 		() => poll(GameState.DISCUSSION)
 	);
 	assert.equal((await poll(GameState.DISCUSSION)).nosParrots?.[0]?.recordId, 1);
+	assert.equal((await poll(GameState.DISCUSSION)).nosKites, undefined, 'Never use airborne audio during meetings');
+	channels.kites = [];
 	assert.equal(connections, 1, 'A meeting phase change reuses the same game connection');
 	phase = 'tasks';
 	await until(
 		() => nosAddonLink.current(pid)?.phase === 'tasks',
 		() => poll()
 	);
+	assert.deepEqual((await poll()).nosKites, [], 'No kite voices carry into the next task phase');
 	await poll(GameState.TASKS, 'new-lobby');
 	assert.equal(nosAddonLink.current(pid), undefined, 'A different lobby invalidates the old profile');
 	await until(

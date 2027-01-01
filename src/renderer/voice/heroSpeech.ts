@@ -49,6 +49,10 @@ interface Input {
 	player: number;
 	allowed: () => boolean;
 }
+// Protocol 2 also uses "hero" for authentication and radio tasks (IDs above one billion).
+function isTransformation(job: HeroSpeechPlayer): boolean {
+	return job.kind === 'hero' && job.request > 0 && job.request < 1_000_000_000;
+}
 interface Capture {
 	player: number;
 	key: string;
@@ -338,6 +342,10 @@ export class HeroSpeech {
 				groups.set(job.playerId, [...(groups.get(job.playerId) ?? []), job]);
 		for (const [id, c] of this.live) {
 			const current = groups.get(id);
+			// A hero preview may finish before the normal NG pass. Only the same NG
+			// request can inherit this audio. Adding a new hero always starts fresh.
+			if (current?.length === 1 && current[0].kind === 'ng' && c.jobs.some(isTransformation))
+				c.signature = this.signature(c.jobs.filter((j) => j.kind === 'ng'));
 			if (
 				!current ||
 				c.session !== session ||
@@ -386,17 +394,18 @@ export class HeroSpeech {
 			}
 			const c = this.live.get(id)!;
 			if (c.busy || this.workerFull()) continue;
-			const wav = c.audio.take(Date.now());
-			if (!wav) continue;
+			const clip = c.audio.takeLive(Date.now(), c.jobs.some(isTransformation));
+			if (!clip) continue;
+			const targets = clip.heroOnly ? c.jobs.filter(isTransformation) : c.jobs;
 			c.busy = true;
 			void ipcRenderer
 				.invoke(
 					'HERO_SPEECH_LOCAL_TRANSCRIBE',
 					session,
 					id,
-					c.jobs.map((j) => ({ kind: j.kind, request: j.request })),
+					targets.map((j) => ({ kind: j.kind, request: j.request, partial: !clip.final && isTransformation(j) })),
 					Date.now(),
-					wav
+					clip.wav
 				)
 				.catch(() => {})
 				.finally(() => {
@@ -676,11 +685,10 @@ export class HeroSpeech {
 			if (job.kind === 'hero') capture.partialAt = 0;
 			return;
 		}
-		if (!final && !capture.partialAt) {
-			capture.partialAt = performance.now();
-			return;
+		if (!final && !isTransformation(job)) {
+			if (!capture.partialAt) capture.partialAt = performance.now();
+			if (performance.now() - capture.partialAt < 180) return;
 		}
-		if (!final && performance.now() - capture.partialAt < 180) return;
 		this.handled.add(this.jobKey(job));
 		ipcRenderer.send('NOS_HERO_SPEECH_WORD', capture.session, job.playerId, job.request, job.kind);
 	}

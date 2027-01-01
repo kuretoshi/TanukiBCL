@@ -24,6 +24,7 @@ export interface AddonChannels {
 	jamming: VoiceJammingState[];
 	echoes: { playerId: number; unixMs: number }[];
 	muted: number[];
+	kites?: number[];
 	speech: HeroSpeechPlayer[];
 }
 export interface AddonProfile {
@@ -123,6 +124,8 @@ export function validAddonChannels(v: unknown, now: number): v is AddonChannels 
 		unique<InterviewState>(c.interviews, (p) => validInterview(p, now), key) &&
 		unique<VoiceJammingState>(c.jamming, validVoiceJamming, key) &&
 		unique<AddonChannels['echoes'][number]>(c.echoes, (p) => id(p.playerId) && time(p.unixMs, now + 100), key) &&
+		(c.kites === undefined ||
+			(Array.isArray(c.kites) && c.kites.length <= 24 && c.kites.every(id) && new Set(c.kites).size === c.kites.length)) &&
 		Array.isArray(c.muted) &&
 		c.muted.length <= 24 &&
 		c.muted.every(id) &&

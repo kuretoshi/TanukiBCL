@@ -306,9 +306,10 @@ export function registerHeroSpeechBridge(
 						continue;
 					}
 					const key = identity(job);
+					const partial = refs.some((r) => r.kind === job.kind && r.request === job.request && r.partial === true);
 					if (
 						liveHandled.has(key) ||
-						!heardTransformation(text, job.words, true, roomStoneDictionary(live.stoneDictionary))
+						!heardTransformation(text, job.words, !partial, roomStoneDictionary(live.stoneDictionary))
 					)
 						continue;
 					liveHandled.add(key);

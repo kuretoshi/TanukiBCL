@@ -1,12 +1,22 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { link, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { once } from 'node:events';
 import { build } from 'esbuild';
 
+async function integratedJapanese(root) {
+	const hash = createHash('sha256');
+	for await (const bytes of createReadStream(join(root, 'sensevoice/model.int8.onnx'))) hash.update(bytes);
+	return hash.digest('hex') === '4d6896718ca71263daeaaa3f62b3b3191652df73c4498df789a5e7c2066cd462';
+}
+
+const { AbortSignal, Buffer, console, fetch, process, setTimeout, TextDecoder, URL } = globalThis;
 const root = resolve(import.meta.dirname, '..');
 const children = [];
+const captionFlags = [];
 const handlers = new Map();
 const listeners = new Map();
 const changes = new Set();
@@ -24,9 +34,15 @@ const settings = {
 	obsCaptionOutlineWidths: [],
 };
 const event = { sender: { id: 1 } };
-globalThis.captionTest = {
+const captionTest = {
 	track(child) {
 		children.push(child);
+		const write = child.stdin.write.bind(child.stdin);
+		child.stdin.write = (line, ...args) => {
+			const { vad, captions } = JSON.parse(line);
+			if (vad) captionFlags.push(captions);
+			return write(line, ...args);
+		};
 	},
 	store: {
 		store: settings,
@@ -46,6 +62,7 @@ globalThis.captionTest = {
 	},
 };
 
+globalThis.captionTest = captionTest;
 const source = await build({
 	absWorkingDir: root,
 	stdin: {
@@ -101,7 +118,19 @@ try {
 	const installed = sharedSpeechRoot();
 	if (sharedSpeechState(installed) === 'ready') {
 		await mkdir(join(base, 'sensevoice'), { recursive: true });
-		for (const file of ['sensevoice/model.int8.onnx', 'sensevoice/tokens.txt', 'silero_vad.onnx']) {
+		// A locally trained model already contains ja-v1. Exercise both that selection
+		// and the original external-adapter checks with the preserved stock weights.
+		let stock = join(installed, 'sensevoice/model.int8.onnx');
+		const manifest = await readFile(join(installed, 'sensevoice/complete.json'), 'utf8').catch((error) => {
+			if (error.code !== 'ENOENT') throw error;
+			return '{}';
+		});
+		if (JSON.parse(manifest).localAdaptation?.integratedJapaneseGraph || (await integratedJapanese(installed))) {
+			assert.equal(await prepareJapaneseSpeech(installed), installed, 'avoid applying ja-v1 twice');
+			stock = join(installed, '../../ObsCaptions/ja-v1/sensevoice/shared.onnx');
+		}
+		await link(stock, join(base, 'sensevoice/model.int8.onnx'));
+		for (const file of ['sensevoice/tokens.txt', 'silero_vad.onnx']) {
 			await link(join(installed, file), join(base, file));
 		}
 		assert.equal(await prepareJapaneseSpeech(base), adapted);
@@ -329,7 +358,8 @@ async function verifySharedSpeech(wav) {
 		for (let i = 0; i < 500 && !children.length; i++) await new Promise((resolve) => setTimeout(resolve, 20));
 		assert.equal(children.length, 1, 'active capture prepares the model before speech');
 		assert.equal(children[0].spawnargs.at(-1), await prepareJapaneseSpeech(model));
-		if (process.env.BCL_EXPECT_OBS_JA === '1') assert.notEqual(children[0].spawnargs.at(-1), model);
+		if (process.env.BCL_EXPECT_OBS_JA === '1' && children[0].spawnargs.at(-1) === model)
+			assert(await integratedJapanese(model), 'expected integrated Japanese speech');
 		capture.attach({ connect() {}, disconnect() {} }, () => speaker);
 		capture.attach({ connect() {}, disconnect() {} }, () => localSpeaker);
 		const feed = (input) => {
@@ -358,6 +388,7 @@ async function verifySharedSpeech(wav) {
 			captionTest.store.set('obsCaptionMaxSpeakers', 3);
 			assert.equal((await getCaptions(url)).lines.length, 2);
 			checkRecognizedSpeakers(lines);
+			assert.ok(captionFlags.length > 0 && captionFlags.every((flag) => flag === true), 'request laughter for OBS');
 			assert.equal(children.length, 1);
 			capture.clear();
 			assert.equal(children[0].exitCode, null, 'clearing a game phase keeps the active model ready');

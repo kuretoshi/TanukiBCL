@@ -1,5 +1,5 @@
 Unicode true
-Name "TanukiBCL Shared Speech 2.0.2.1"
+Name "TanukiBCL Shared Speech 2.0.2.2"
 OutFile "${OUTPUT_FILE}"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -11,10 +11,10 @@ InstallDir "$LOCALAPPDATA\TanukiBCL\Speech\sherpa-2.0.2"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_LANGUAGE "Japanese"
 !insertmacro MUI_LANGUAGE "English"
-VIProductVersion "2.0.2.1"
+VIProductVersion "2.0.2.2"
 VIAddVersionKey /LANG=1033 "ProductName" "TanukiBCL Shared Speech"
 VIAddVersionKey /LANG=1033 "FileDescription" "Shared local speech model and native worker"
-VIAddVersionKey /LANG=1033 "FileVersion" "2.0.2.1"
+VIAddVersionKey /LANG=1033 "FileVersion" "2.0.2.2"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Upstream authors; see installed notices"
 Section "Shared local recognition"
   SetOutPath "$INSTDIR"
@@ -27,12 +27,18 @@ Section "Shared local recognition"
   File "${RUST_NOTICES}"
   File /oname=ADAPTER-LICENSE "${ADAPTER_LICENSE}"
   SetOutPath "$INSTDIR\runtime"
-  File "${SHARED_ROOT}\runtime\TanukiSpeechWorker.exe"
+  File /oname=TanukiSpeechWorker.exe "${WORKER_FILE}"
   File "${SHARED_ROOT}\runtime\sherpa-onnx-c-api.dll"
   File "${SHARED_ROOT}\runtime\onnxruntime.dll"
   File "${SHARED_ROOT}\runtime\onnxruntime_providers_shared.dll"
   SetOutPath "$INSTDIR\sensevoice"
-  File "${SHARED_ROOT}\sensevoice\model.int8.onnx"
+  ; Replace the path without writing through an older ja-v1 hard link.
+  File /oname=model.int8.onnx.new "${SHARED_ROOT}\sensevoice\model.int8.onnx"
+  System::Call 'kernel32::MoveFileExW(w "$INSTDIR\sensevoice\model.int8.onnx.new", w "$INSTDIR\sensevoice\model.int8.onnx", i 1) i .r0'
+  StrCmp $0 0 0 model_ready
+    Delete "$INSTDIR\sensevoice\model.int8.onnx.new"
+    Abort "Close TanukiBCL and retry the shared model installation."
+  model_ready:
   File "${SHARED_ROOT}\sensevoice\tokens.txt"
   File "${SHARED_ROOT}\sensevoice\LICENSE"
   File "${SHARED_ROOT}\sensevoice\README.md"
