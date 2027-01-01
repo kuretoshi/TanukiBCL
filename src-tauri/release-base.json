@@ -1,16 +1,16 @@
 {
   "schema": 1,
   "repository": "https://github.com/kuretoshi/TanukiBCL",
-  "tag": "v3.2.84",
-  "commit": "ae4332d351c7711f710aa2bf3ad8289c116d8bad",
-  "baseVersion": "3.2.84",
-  "betaVersion": "3.2.84-tauri-beta.1",
+  "tag": "v3.2.85",
+  "commit": "a345572cfd889fb3d76d35ff647db0fe530db974",
+  "baseVersion": "3.2.85",
+  "betaVersion": "3.2.85-tauri-beta.1",
   "publishedAt": null,
   "files": {
     "native/voice-stone-dictionary.rs": "30e1c1b976605b07f5b5a2405e4c81326d57ddb9ba75baebab58f25ebe4bbc85",
-    "src/common/AddonLink.ts": "80f5526fc1067e6e045d9b8f516f318a8e38949906656e8bdb8d95a522f88e16",
+    "src/common/AddonLink.ts": "ec5709165339478df553c161d123a4648b84e16bdf0276e0a9dd10a6cc7fea4c",
     "src/common/AmongusMap.ts": "1e752422e765c870cd1c9d00b3215cc2ebb705caded064f6bf19d044a8ffad25",
-    "src/common/AmongUsState.ts": "80a889e233be8c6cd00755b36302db39798d92c75a9bb2dc7aced9a979f037d5",
+    "src/common/AmongUsState.ts": "3866bb2d76ff391d84d5909da2c2ec24bdc340f99718ae97cdd7ecfa84d16168",
     "src/common/appVariant.ts": "7f85a1d25358250666cb9273f2b565679d05484e1be4eea785579b6dff4b5005",
     "src/common/appVersion.ts": "3a6880702d46432f821c0db0ce1ee95b79c0266e8023db20be2d31cb5cd94e56",
     "src/common/BitCharacterState.ts": "31b89ecaae63ca1aa3e28eb0e1f123025a045182839c2a0abf3856b24f802694",
@@ -117,7 +117,7 @@
     "src/main/steamDeckControls.ts": "92787f74628c5003138543bd3f86b23fcdc23600954543790e2c9e6ea1e5c33e",
     "src/main/steamDeckControlSocket.ts": "461f31fb49251529ed1db8b8c53105349e562b49017567931175d7c2307c5904",
     "src/main/structron.d.ts": "54a8361dc17602d404c9ed2e332aa1147136d9129cec87cfbdb6ca63f534427f",
-    "src/main/tanukiAddonState.ts": "c7083d0b213293c4f47ecae1b1c38f18c0c5cd76463152a192264b151ff6994a",
+    "src/main/tanukiAddonState.ts": "bdbd45b4f76bc7a699aa9f5ee3942cb42b94502f75b0052d8b50e4b7bc9be365",
     "src/main/tohLiveMemory.ts": "7293ecbd0fd90c781b87139b38e345ad635099e282ff759371da31842ad5621f",
     "src/main/tohLiveTracker.ts": "a6ba8653f290acabda1f927b83d84a183b43b177dd5537a45b0a47b0e362926d",
     "src/main/tohRoleReader.ts": "45884600d2e31dfa3ff41d02a719e43da6fd2191a3275de9b6222c70c7f03016",
@@ -136,7 +136,7 @@
     "src/renderer/settings/sections/VoiceStoneSpeechSettings.tsx": "b32dac107758101e591403049c9274b1eb068386c91eba952da39d71c84a079e",
     "src/renderer/views/Overlay.tsx": "6bd6819685e5d956968ab372fab1573fd3004ccf0a4740d2ffcbfc8085f552b9",
     "src/renderer/views/VoiceView.tsx": "cad57f749e04875a3889ca12d928cc8ac76f53882406a656ce36759a291af93e",
-    "src/renderer/voice/AudioController.ts": "8e733bd469f4e0153be91f6fadafe95876e80006345f9292aa8fb3fff9416b03",
+    "src/renderer/voice/AudioController.ts": "6dcd66b09f79d3348c4ad390f792839a8c17675c5dae14acc9e18c3e2bf0e56d",
     "src/renderer/voice/berserkerEffect.ts": "941668e03ed2b5bf6afa2245e1603c253b77f6854dc5264c0b1b3f27c5083801",
     "src/renderer/voice/bibiriEcho.ts": "6954d17d95664ac6ab8ad8619843f6fc73dbfae46a197c47da501cd3aed63f49",
     "src/renderer/voice/bitVoiceEffect.ts": "ba3cebddf9c5951b514f8ec245df699152e85db90f84df4818aa89628194278c",
@@ -157,7 +157,7 @@
     "src/renderer/voice/rokuroVoice.ts": "0742e77be77591d8f99de381d9d275cc5ccce732b6a09e8c42826841e34d6e90",
     "src/renderer/voice/sourceFilterEffect.ts": "b06f7485fc66999a9f1af863aa2e6ada28f5446a14c1e03a77997f457f72dee8",
     "src/renderer/voice/sourceFilterProcessor.ts": "af7013608748148cff987635c06b862e8da79e5697de789908d5384cf2d9009c",
-    "src/renderer/voice/spatialAudio.ts": "80e2d52c2874f9d62b741d0d31023a71ed0bea0468f077abcc396c447f24518e",
+    "src/renderer/voice/spatialAudio.ts": "795bcde088445a5308adef443b94654cd8c839fb725cf176633d0b99f0e88467",
     "src/renderer/voice/tunedVoiceEffect.ts": "96f45a280dd4948af1ac8ccb5923210e3508b0d5a8405117fa2b1952590fa742",
     "src/renderer/voice/types.ts": "1579ea91db90b5cb282ae62ebea7f945c917eb6a2c9a891ef6a47ac3e13e983c",
     "src/renderer/voice/useVoiceController.ts": "fe6aa5b184933c2ff00eab75308aa347ca7e1181b0c215e3ffe539046bfcb5d1",
@@ -190,5 +190,5 @@
     "src/renderer/voice/ObsOutfits.ts": "03bfe449b48a9549f225519b2b178077c1595bfb4bd1d7b0016433250e77bb15",
     "src/renderer/voice/autoPitchProcessor.ts": "eeb8fc9ffcf9f7b493fa967e014cf1107eca36d688dc9a0d9e74f726086779f9"
   },
-  "preparedAt": "2026-12-27T02:00:45.809Z"
+  "preparedAt": "2027-01-01T17:59:04.481Z"
 }

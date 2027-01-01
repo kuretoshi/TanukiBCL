@@ -97,6 +97,30 @@ pub struct Route {
 }
 
 #[test]
+fn kite_voice_follows_the_living_speaker_only_during_tasks() {
+    use serde_json::json;
+    let mut game = json!({"mod":"NoS","gameState":1,"map":1,"currentCamera":7,"closedDoors":[],
+        "nosAddonIds":["tanuki.bcl.roles"],"nosKites":[0],
+        "players":[{"id":0,"clientId":1,"isLocal":true,"x":0.0,"y":0.0},
+            {"id":1,"clientId":2,"x":1.0,"y":0.0}]});
+    let listen = |s: &Value| route(s, 2, &json!({"maxDistance":5.32}), &Preferences::default(), &json!({}), &[]);
+    let plain = listen(&game);
+    assert!(!plain.effects.radio_echo && plain.gains[0] > 0.0);
+    game["nosKites"] = json!([0,1]);
+    let kite = listen(&game);
+    assert!((kite.gains[0] / plain.gains[0] - 0.45).abs() < 0.001);
+    assert!(kite.effects.radio_echo && kite.effects.reverb);
+    game["nosLimitSpeechMuted"] = json!([1]);
+    assert_eq!(listen(&game).gains, [0.0;2]);
+    game["nosLimitSpeechMuted"] = json!([]);
+    game["gameState"] = json!(2);
+    assert!(!listen(&game).effects.radio_echo);
+    game["gameState"] = json!(1);
+    game["nosKites"] = json!([]);
+    assert_eq!(listen(&game).gains, plain.gains);
+}
+
+#[test]
 fn hero_lowpass_is_optional_and_only_active_for_the_transformed_speaker() {
     use serde_json::json;
     let mut state = json!({"mod":"NoS","gameState":1,"map":1,"currentCamera":7,"closedDoors":[],
@@ -726,6 +750,14 @@ pub(super) fn route_at(
     if tuning.reverb > 0.0 {
         effects.reverb = true;
         effects.reverb_wet = effects.reverb_wet.max(tuning.reverb / 100.0);
+    }
+    if phase == 1 && !meeting_fallback && !other_dead && gain > 0.0 && roles::addon(state)
+        && state["nosKites"].as_array().is_some_and(|ids| ids.contains(&other["id"]))
+    {
+        gain *= 0.45;
+        effects.radio_echo = true;
+        effects.reverb = true;
+        effects.reverb_wet = effects.reverb_wet.max(0.35);
     }
     if !prefs.spatial_audio || skip_distance {
         pan = [0.0; 2];

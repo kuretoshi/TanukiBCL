@@ -192,12 +192,25 @@ pub fn channels(value: &Value, now: u64) -> bool {
             .as_array()
             .is_some_and(|rs| rs.iter().all(|r| time(&r["unixMs"], now + 100)))
         && ids(&value["muted"], 24)
+        && value.get("kites").is_none_or(|v| ids(v, 24))
         && rows("speech", &value["speech"], now, 72)
         && value
             .get("parrots")
             .is_none_or(|v| rows("parrots", v, now, 120))
         && value.get("ears").is_none_or(|v| rows("ears", v, now, 24))
         && value.get("bits").is_none_or(|v| rows("bits", v, now, 24))
+}
+
+#[test]
+fn kite_channel_accepts_legacy_and_unique_player_ids() {
+    let mut c = json!({"heroes":[],"portable":[],"megaphones":[],"dying":[],"interviews":[],"jamming":[],"echoes":[],"muted":[],"speech":[]});
+    assert!(channels(&c, 0));
+    c["kites"] = json!([0, 2]);
+    assert!(channels(&c, 0));
+    c["kites"] = json!([2, 2]);
+    assert!(!channels(&c, 0));
+    c["kites"] = json!([-1]);
+    assert!(!channels(&c, 0));
 }
 
 #[cfg(test)]
@@ -376,6 +389,7 @@ impl Reader {
                     ("nosHeroTransforms", "heroes"),
                     ("nosPortableMegaphones", "portable"),
                     ("nosWallEars", "ears"),
+                    ("nosKites", "kites"),
                 ] {
                     output[key] = c[channel].clone();
                 }
