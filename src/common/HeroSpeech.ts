@@ -81,6 +81,10 @@ export function heardHenshin(text: unknown, final = true): boolean {
 		(final && ['返信', '変信', '返身'].includes(normalized))
 	);
 }
+// TopMaker alone sends these three fixed spellings. A custom hero has at most two.
+// SenseVoice often turns the shout into numerals or kanji. Never correct a partial clip.
+const topShotFinal =
+	/^(?:(?:ご[ーう]?|go|5|五|号)しゅ[ーう]?と|(?:ご|5|五|合|豪|剛|う|うぉ|ぉ)州ゅ?ー?と|5しゅ途|(?:りお|[利理][お王]|うぉー)しゅーと)$/;
 export function heardTransformation(
 	text: unknown,
 	words: readonly string[],
@@ -88,12 +92,15 @@ export function heardTransformation(
 	dictionary: VoiceStoneDictionary = emptyStoneDictionary
 ): boolean {
 	if (typeof text !== 'string' || text.length > 4096) return false;
+	const topShot =
+		words.length === 3 && words[0] === 'GOシュート' && words[1] === 'ゴーシュート' && words[2] === 'Go shoot';
 	text = applySpeechDictionary(text, dictionary);
 	words = words.map((word) => applySpeechDictionary(word, dictionary));
 	if (words.length === 0) return heardHenshin(text, final);
 	if (typeof text !== 'string' || text.length > 4096) return false;
 	if (words[0] === '変身' && heardHenshin(text, final)) return true;
 	const normal = normaliseSpeech(text);
+	if (topShot && final && topShotFinal.test(normal)) return true;
 	if (words.some((word) => normaliseSpeech(word).length >= 2 && normal.includes(normaliseSpeech(word)))) return true;
 	// Observed SenseVoice substitution; keep this exact, final-only and scoped
 	// to the configured hero trigger, just like the default 変身/返信 correction.
