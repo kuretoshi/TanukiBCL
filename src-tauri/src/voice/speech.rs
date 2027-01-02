@@ -95,6 +95,14 @@ pub fn matches_dictionary(text:&str,job:&Value,final_result:bool,dictionary:&cra
             .is_some_and(|words| matches_forbidden(text, words, dictionary));
     }
     let text=dictionary.replace(text,false);
+    // TopMaker alone sends these three spellings. Never correct partial or NG results.
+    if final_result && job["kind"] == "hero" && job["words"] == json!(["GOシュート", "ゴーシュート", "Go shoot"]) {
+        static SHOT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let shot = SHOT.get_or_init(|| regex::Regex::new(
+            r"^(?:(?:ご[ーう]?|go|5|五|号)しゅ[ーう]?と|(?:ご|5|五|合|豪|剛|う|うぉ|ぉ)州ゅ?ー?と|5しゅ途|(?:りお|[利理][お王]|うぉー)しゅーと)$"
+        ).unwrap());
+        if shot.is_match(&normalise(&text)) { return true; }
+    }
     let mut job=job.clone();
     if let Some(words)=job["words"].as_array(){job["words"]=json!(words.iter().filter_map(Value::as_str).map(|word|dictionary.replace(word,false)).collect::<Vec<_>>());}
     matches_plain(&text,&job,final_result)
@@ -1031,6 +1039,20 @@ mod tests {
         assert!(matches("ﾊﾞﾅﾅ です", &ng, true));
         assert!(!matches("ばなな", &ng, false));
         assert!(!matches("ばな", &ng, true));
+    }
+    #[test]
+    fn top_shot_corrects_only_whole_final_calls() {
+        let shot = json!({"kind":"hero","request":700000001,"words":["GOシュート","ゴーシュート","Go shoot"]});
+        assert!(matches("GOシュート！", &shot, false));
+        for text in ["ゴ州と", "５シュート！", "五 シュート", "５州と", "豪州と", "合州ト", "ゴ州ュート", "五シュト", "ゴシュート", "ごうしゅうと", "ウ州ト", "ォ州ュート", "5シュ途", "利オシュート", "利王 シュート", "剛州ト", "理オ シュート"] {
+            assert!(matches(text, &shot, true), "{text}");
+            assert!(!matches(text, &shot, false), "{text}");
+        }
+        for text in ["ゴー", "シュート", "5", "シュート！", "ゴーシュー", "豪州", "ゴー、しよう", "豪州との試合", "5シュート目", "GO", "shoot"] {
+            assert!(!matches(text, &shot, true), "{text}");
+        }
+        assert!(!matches("5シュート", &json!({"kind":"hero","words":["ゴーシュート"]}), true));
+        assert!(!matches("5シュート", &json!({"kind":"ng","words":shot["words"]}), true));
     }
     #[test]
     fn custom_hero_final_correction_stays_scoped_to_the_configured_trigger() {

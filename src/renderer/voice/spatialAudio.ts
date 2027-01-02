@@ -82,9 +82,13 @@ export function calculateVoiceAudio(input: VoiceAudioInput): VoiceAudioResult {
 	const audio = calculateBaseVoiceAudio(input);
 	const { state, other } = input;
 	if (
-		audio.gain > 0 && state.gameState === GameState.TASKS && state.mod === 'NoS' &&
-		state.nosAddonIds?.includes('tanuki.bcl.roles') && !other.isDead &&
-		Array.isArray(state.nosKites) && state.nosKites.includes(other.id)
+		audio.gain > 0 &&
+		state.gameState === GameState.TASKS &&
+		state.mod === 'NoS' &&
+		state.nosAddonIds?.includes('tanuki.bcl.roles') &&
+		!other.isDead &&
+		Array.isArray(state.nosKites) &&
+		state.nosKites.includes(other.id)
 	) {
 		audio.gain *= 0.45;
 		audio.radioEcho = true;
