@@ -218,6 +218,27 @@ try {
 	resolve('ここから蒸着してタスクを終わらせます');
 	assert.equal(await late, false);
 	assert.deepEqual(sent.slice(beforePreview).map((s) => s.fields.speechKind), ['hero'], 'first match sends just one hero report');
+	const shot = { ...hero, request: 700000001, words: ['GOシュート', 'ゴーシュート', 'Go shoot'], expires: now + 5000 };
+	profile = { session, unixMs: now, channels: { speech: [shot] } };
+	poll();
+	const beforeShot = sent.length;
+	async function hearShot(text, partial = false) {
+		const result = transcribe([{ kind: 'hero', request: shot.request, partial }], 1, ++now);
+		resolve(text);
+		return result;
+	}
+	assert.equal(await hearShot('5シュート', true), false);
+	for (const text of ["ゴー", "シュート", "5", "シュート！", "ゴーシュー", "豪州", "ゴー、しよう", "豪州との試合", "5シュート目", "GO", "shoot"]) assert.equal(await hearShot(text), false, text);
+	assert.equal(await hearShot('ゴ州ト！'), true);
+	assert.equal(await hearShot('ゴーシュート！'), false);
+	assert.deepEqual(sent.slice(beforeShot).map(s => s.fields), [{ playerId: 1, request: shot.request, speechKind: 'hero' }]);
+	const { heardTransformation } = await load('src/common/HeroSpeech.ts', 'shot');
+	for (const text of ["ゴ州と", "５シュート！", "五 シュート", "５州と", "豪州と", "合州ト", "ゴ州ュート", "五シュト", "ゴシュート", "ごうしゅうと", "ウ州ト", "ォ州ュート", "5シュ途", "利オシュート", "利王 シュート", "剛州ト", "理オ シュート"]) {
+		assert(heardTransformation(text, shot.words, true), text);
+		assert(!heardTransformation(text, shot.words, false), text);
+	}
+	assert(!heardTransformation('5シュート', ['ゴーシュート']));
+	assert(heardTransformation('GOシュート！', shot.words, false));
 	// Simulate a first decode that outlasts the 5 s stale-audio guard. The addon renews
 	// the same word every 200 ms. A hero sharing this recording retains the 5 s limit.
 	async function delayedResult(ms, cold, expected, change = '') {
